@@ -1,4 +1,4 @@
-/* Hydrogen orbitals v0.1.0 — thin JS + WebGL front end over the WASM module. */
+/* Hydrogen orbitals v0.2.0 — thin JS + WebGL front end over the WASM module. */
 (() => {
   "use strict";
 
@@ -20,8 +20,16 @@
   ];
 
   const L_NAME = ["s", "p", "d", "f"];
+  const H2_R_FAR = 7.5;
+  const H2_R_EQ = 1.4;
+  const H2_DURATION_MS = 5500;
+  const TAGLINE_ATOM =
+    'Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span> of the electron — not Bohr planetary orbits.';
+  const TAGLINE_H2 =
+    'Two H atoms forming H<sub>2</sub> (σ bonding). LCAO illustration of the MO probability density <span class="math">|ψ|²</span> — not full CI / exact H<sub>2</sub>.';
 
   const state = {
+    mode: "atom",
     n: 2,
     l: 1,
     m: 0,
@@ -38,13 +46,20 @@
     panY: 0,
     rmax: 8,
     named: "2pz",
+    bonding: 1,
+    h2t: 0,
+    playing: false,
+    speed: 1,
+    atomPlane: 1,
   };
 
   let mod = null;
   let renderer = null;
-  let cloud = { xyz: new Float32Array(0), aux: new Float32Array(0), count: 0, complex: false };
+  let cloud = { xyz: new Float32Array(0), aux: new Float32Array(0), count: 0, complex: false, nuclei: null };
   let dirty = true;
   let sampling = false;
+  let lastSampleAt = 0;
+  let lastFrameAt = 0;
 
   function $(id) { return document.getElementById(id); }
 
@@ -55,6 +70,9 @@
   }
 
   function prettyName() {
+    if (state.mode === "h2") {
+      return state.bonding ? "H₂ σ_g (LCAO)" : "H₂ σ_u* (LCAO)";
+    }
     const hit = ORBITALS.find(
       (o) => o.n === state.n && o.l === state.l && o.m === state.m && state.real,
     );
@@ -142,7 +160,93 @@
     };
   }
 
+  function h2R() {
+    const t = Math.max(0, Math.min(1, state.h2t));
+    const s = t * t * (3 - 2 * t);
+    return H2_R_FAR + (H2_R_EQ - H2_R_FAR) * s;
+  }
+
+  function h2ViewRmax() {
+    const a1s = mod ? mod._hydro_rmax(1, 0) : 6.8;
+    return 0.5 * H2_R_FAR + a1s;
+  }
+
+  function h2Overlap(R) {
+    return mod ? mod._h2_overlap(R) : Math.exp(-R) * (1 + R + R * R / 3);
+  }
+
+  function syncH2Readout() {
+    const R = h2R();
+    const el = $("h2-r-val");
+    if (el) el.textContent = `${R.toFixed(2)} a₀`;
+    const slider = $("h2-t");
+    if (slider && document.activeElement !== slider) {
+      slider.value = String(Math.round(state.h2t * 1000));
+    }
+    const play = $("h2-play");
+    if (play) {
+      play.textContent = state.playing ? "Pause" : (state.h2t >= 1 ? "Replay" : "Play");
+      play.classList.toggle("on", state.playing);
+    }
+  }
+
+  function setMode(mode) {
+    if (mode === state.mode) return;
+    if (mode === "h2") {
+      state.atomPlane = state.plane;
+      state.plane = 1;
+      state.playing = false;
+      if (state.h2t > 0.999) state.h2t = 0;
+    } else {
+      state.playing = false;
+      state.plane = state.atomPlane;
+    }
+    state.mode = mode;
+    $("atom-panel").hidden = mode !== "atom";
+    $("h2-panel").hidden = mode !== "h2";
+    $("science-atom").hidden = mode !== "atom";
+    $("science-h2").hidden = mode !== "h2";
+    $("tagline").innerHTML = mode === "h2" ? TAGLINE_H2 : TAGLINE_ATOM;
+    $("foot-note").textContent = mode === "h2"
+      ? "Sampled from the LCAO MO density |ψ|² (or |ψ|). Colour is the sign of ψ_MO. Gold markers: nuclei A, B."
+      : "Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals is the sign of ψ; point placement is the probability density.";
+    document.querySelectorAll("#mode-seg button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.mode === mode);
+    });
+    document.querySelectorAll("#plane-seg button").forEach((btn) => {
+      btn.classList.toggle("on", Number(btn.dataset.plane) === state.plane);
+    });
+    syncH2Readout();
+    dirty = true;
+  }
+
   function updateFacts() {
+    if (state.mode === "h2") {
+      const R = h2R();
+      const S = h2Overlap(R);
+      const rmax = h2ViewRmax();
+      state.rmax = rmax;
+      const mo = state.bonding ? "σ_g bonding" : "σ_u* antibonding";
+      const nrm = state.bonding
+        ? `1/√(2(1+S))`
+        : `1/√(2(1−S))`;
+      $("hud-name").textContent = prettyName();
+      $("hud-en").innerHTML =
+        `R = ${R.toFixed(2)} a₀ · S = ${S.toFixed(3)} · |ψ<sub>MO</sub>|²`;
+      $("facts").innerHTML = `
+        <dt>picture</dt><dd>LCAO-MO (not full CI)</dd>
+        <dt>MO</dt><dd>${mo}</dd>
+        <dt>shown</dt><dd>${state.square ? "probability density |ψ|²" : "magnitude |ψ|"}</dd>
+        <dt>R</dt><dd>${R.toFixed(3)} a₀</dd>
+        <dt>S overlap</dt><dd>${S.toFixed(4)}</dd>
+        <dt>norm</dt><dd>${nrm}</dd>
+        <dt>nucleus A</dt><dd>(0, 0, ${(-0.5 * R).toFixed(3)}) a₀</dd>
+        <dt>nucleus B</dt><dd>(0, 0, ${(0.5 * R).toFixed(3)}) a₀</dd>
+        <dt>R<sub>eq</sub></dt><dd>${H2_R_EQ.toFixed(2)} a₀</dd>
+        <dt>box</dt><dd>±${rmax.toFixed(1)} a₀</dd>
+      `;
+      return;
+    }
     const E = energyCopy(state.n);
     $("hud-name").textContent = prettyName();
     $("hud-en").innerHTML = E.html;
@@ -164,12 +268,30 @@
     if (!mod) return;
     sampling = true;
     setStatus("Sampling |ψ|²…");
-    const npoints = state.npoints | 0;
+    const want = state.npoints | 0;
+    const npoints = (state.mode === "h2" && state.playing)
+      ? Math.min(want, 36000)
+      : want;
     const xyzPtr = mod._malloc(npoints * 3 * 4);
     const auxPtr = mod._malloc(npoints * 4);
     let count = 0;
+    let nuclei = null;
     try {
-      if (state.vis === "shell") {
+      if (state.mode === "h2") {
+        const R = h2R();
+        nuclei = [[0, 0, -0.5 * R], [0, 0, 0.5 * R]];
+        if (state.vis === "shell") {
+          count = mod._h2_shell(
+            R, state.bonding, state.square,
+            48, state.iso, npoints, xyzPtr, auxPtr,
+          );
+        } else {
+          count = mod._h2_cloud(
+            R, state.bonding, state.square,
+            npoints, (Math.random() * 1e9) | 0, xyzPtr, auxPtr,
+          );
+        }
+      } else if (state.vis === "shell") {
         count = mod._hydro_shell(
           state.n, state.l, state.m, state.real, state.square,
           48, state.iso, npoints, xyzPtr, auxPtr,
@@ -186,12 +308,13 @@
         xyz.set(heapF32(xyzPtr, count * 3));
         aux.set(heapF32(auxPtr, count));
       }
-      cloud = { xyz, aux, count, complex: !state.real };
+      cloud = { xyz, aux, count, complex: state.mode !== "h2" && !state.real, nuclei };
       if (renderer) renderer.upload(cloud);
     } finally {
       mod._free(xyzPtr);
       mod._free(auxPtr);
       sampling = false;
+      lastSampleAt = performance.now();
     }
     setStatus(count ? `${prettyName()} · ${count.toLocaleString()} pts` : "no points");
     const probe = $("probe") || Object.assign(document.createElement("pre"), { id: "probe" });
@@ -199,16 +322,56 @@
       probe.hidden = true;
       document.body.appendChild(probe);
     }
+    const R = state.mode === "h2" ? h2R() : 0;
     probe.textContent = JSON.stringify({
       status: $("status").textContent,
       name: prettyName(),
       count,
+      mode: state.mode,
+      bonding: state.bonding,
+      R,
+      S: state.mode === "h2" ? h2Overlap(R) : null,
       psi100: mod._hydro_psi_re(1, 0, 0, 1, 0, 0, 0),
       E1: mod._hydro_energy(1),
+      h2mid: state.mode === "h2" ? mod._h2_psi2(R, state.bonding, 0, 0, 0) : null,
       renderer: renderer && renderer.kind,
       vis: state.vis,
       nlm: [state.n, state.l, state.m],
     });
+  }
+
+  function drawSliceNuclei(ctx, w, h, R, extent) {
+    const half = 0.5 * R;
+    const dots = [];
+    if (state.plane === 0) {
+      dots.push([0, 0], [0, 0]);
+    } else {
+      // xz or yz: internuclear axis is vertical (z = v)
+      dots.push([0, -half / extent], [0, half / extent]);
+    }
+    ctx.save();
+    for (const [u, v] of dots) {
+      const x = (u * 0.5 + 0.5) * w;
+      const y = (0.5 - v * 0.5) * h;
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#e6d39a";
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#6a5420";
+      ctx.stroke();
+    }
+    if (state.plane !== 0) {
+      const yA = (0.5 - (-half / extent) * 0.5) * h;
+      const yB = (0.5 - (half / extent) * 0.5) * h;
+      ctx.beginPath();
+      ctx.moveTo(w / 2, yA);
+      ctx.lineTo(w / 2, yB);
+      ctx.strokeStyle = "rgba(196,163,90,0.55)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawSlice() {
@@ -218,16 +381,25 @@
     const h = canvas.height;
     const ptr = mod._malloc(w * h * 4);
     try {
-      mod._hydro_slice(
-        state.n, state.l, state.m, state.real, state.square,
-        state.plane, w, h, ptr,
-      );
+      if (state.mode === "h2") {
+        const R = h2R();
+        const extent = h2ViewRmax();
+        mod._h2_slice(
+          R, state.bonding, state.square,
+          state.plane, w, h, extent, ptr,
+        );
+      } else {
+        mod._hydro_slice(
+          state.n, state.l, state.m, state.real, state.square,
+          state.plane, w, h, ptr,
+        );
+      }
       const data = heapF32(ptr, w * h);
       const absmax = Math.max(mod._hydro_last_absmax(), 1e-12);
       const ctx = canvas.getContext("2d");
       const img = ctx.createImageData(w, h);
       const px = img.data;
-      const real = !!state.real;
+      const real = state.mode === "h2" || !!state.real;
       for (let i = 0; i < w * h; i++) {
         const v = data[i] / absmax;
         const a = Math.min(1, Math.abs(v));
@@ -261,6 +433,9 @@
       ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
       ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
       ctx.stroke();
+      if (state.mode === "h2") {
+        drawSliceNuclei(ctx, w, h, h2R(), h2ViewRmax());
+      }
       ctx.fillStyle = "#c4a35a";
       ctx.font = "12px ui-monospace, monospace";
       const axes = state.plane === 0 ? ["x", "y"] : state.plane === 1 ? ["x", "z"] : ["y", "z"];
@@ -270,9 +445,15 @@
       mod._free(ptr);
     }
     const planeName = ["xy (z=0)", "xz (y=0)", "yz (x=0)"][state.plane];
-    $("slice-cap").textContent =
-      `${state.square ? "|ψ|²" : "|ψ|"} slice through ${planeName}. ` +
-      (state.real ? "Copper = ψ > 0, steel = ψ < 0." : "Brightness ∝ density (axisymmetric for complex m).");
+    if (state.mode === "h2") {
+      $("slice-cap").textContent =
+        `${state.square ? "|ψ_MO|²" : "|ψ_MO|"} slice through ${planeName}. ` +
+        "Gold dots: nuclei. Copper = ψ > 0, steel = ψ < 0. LCAO, not exact H₂.";
+    } else {
+      $("slice-cap").textContent =
+        `${state.square ? "|ψ|²" : "|ψ|"} slice through ${planeName}. ` +
+        (state.real ? "Copper = ψ > 0, steel = ψ < 0." : "Brightness ∝ density (axisymmetric for complex m).");
+    }
   }
 
   function refresh() {
@@ -439,6 +620,33 @@
     gl.attachShader(progA, fsA);
     gl.linkProgram(progA);
 
+    const vsN = compile(gl, gl.VERTEX_SHADER, `
+      attribute vec3 aPos;
+      uniform mat4 uMVP;
+      uniform float uInvR;
+      uniform float uSize;
+      void main() {
+        vec4 p = uMVP * vec4(aPos * uInvR, 1.0);
+        gl_Position = p;
+        gl_PointSize = uSize / max(0.45, p.w);
+      }
+    `);
+    const fsN = compile(gl, gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      void main() {
+        vec2 c = gl_PointCoord * 2.0 - 1.0;
+        float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        float core = exp(-r2 * 3.2);
+        vec3 col = mix(vec3(0.42, 0.30, 0.10), vec3(0.96, 0.88, 0.55), core);
+        gl_FragColor = vec4(col, 0.95);
+      }
+    `);
+    const progN = gl.createProgram();
+    gl.attachShader(progN, vsN);
+    gl.attachShader(progN, fsN);
+    gl.linkProgram(progN);
+
     const axis = new Float32Array([
       0, 0, 0,  0.85, 0.25, 0.2,  0.9, 0, 0,  0.85, 0.25, 0.2,
       0, 0, 0,  0.3, 0.75, 0.35, 0, 0.9, 0,  0.3, 0.75, 0.35,
@@ -450,13 +658,17 @@
 
     const bufPos = gl.createBuffer();
     const bufAux = gl.createBuffer();
+    const bufNuc = gl.createBuffer();
+    const bufBond = gl.createBuffer();
     let count = 0;
     let complex = false;
+    let nNuc = 0;
 
     const locPos = gl.getAttribLocation(prog, "aPos");
     const locAux = gl.getAttribLocation(prog, "aAux");
     const locAPos = gl.getAttribLocation(progA, "aPos");
     const locACol = gl.getAttribLocation(progA, "aCol");
+    const locNPos = gl.getAttribLocation(progN, "aPos");
 
     return {
       kind: "webgl",
@@ -467,6 +679,29 @@
         gl.bufferData(gl.ARRAY_BUFFER, c.xyz, gl.DYNAMIC_DRAW);
         gl.bindBuffer(gl.ARRAY_BUFFER, bufAux);
         gl.bufferData(gl.ARRAY_BUFFER, c.aux, gl.DYNAMIC_DRAW);
+        if (c.nuclei && c.nuclei.length >= 2) {
+          nNuc = c.nuclei.length;
+          const pos = new Float32Array(nNuc * 3);
+          const bond = new Float32Array(12);
+          const gold = [0.82, 0.68, 0.32];
+          for (let i = 0; i < nNuc; i++) {
+            pos[i * 3] = c.nuclei[i][0];
+            pos[i * 3 + 1] = c.nuclei[i][1];
+            pos[i * 3 + 2] = c.nuclei[i][2];
+          }
+          const invR = 1 / Math.max(state.rmax, 1e-3);
+          const a = c.nuclei[0], b = c.nuclei[1];
+          bond[0] = a[0] * invR; bond[1] = a[1] * invR; bond[2] = a[2] * invR;
+          bond[3] = gold[0]; bond[4] = gold[1]; bond[5] = gold[2];
+          bond[6] = b[0] * invR; bond[7] = b[1] * invR; bond[8] = b[2] * invR;
+          bond[9] = gold[0]; bond[10] = gold[1]; bond[11] = gold[2];
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufNuc);
+          gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufBond);
+          gl.bufferData(gl.ARRAY_BUFFER, bond, gl.DYNAMIC_DRAW);
+        } else {
+          nNuc = 0;
+        }
       },
       draw() {
         const { w, h, aspect } = resizeCanvas(canvas);
@@ -502,6 +737,28 @@
           gl.enableVertexAttribArray(locAux);
           gl.vertexAttribPointer(locAux, 1, gl.FLOAT, false, 0, 0);
           gl.drawArrays(gl.POINTS, 0, count);
+        }
+
+        if (nNuc >= 2) {
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.useProgram(progA);
+          gl.uniformMatrix4fv(gl.getUniformLocation(progA, "uMVP"), false, mvp);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufBond);
+          gl.enableVertexAttribArray(locAPos);
+          gl.vertexAttribPointer(locAPos, 3, gl.FLOAT, false, 24, 0);
+          gl.enableVertexAttribArray(locACol);
+          gl.vertexAttribPointer(locACol, 3, gl.FLOAT, false, 24, 12);
+          gl.drawArrays(gl.LINES, 0, 2);
+
+          gl.useProgram(progN);
+          gl.uniformMatrix4fv(gl.getUniformLocation(progN, "uMVP"), false, mvp);
+          gl.uniform1f(gl.getUniformLocation(progN, "uInvR"), 1 / Math.max(state.rmax, 1e-3));
+          gl.uniform1f(gl.getUniformLocation(progN, "uSize"), 16.0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufNuc);
+          gl.enableVertexAttribArray(locNPos);
+          gl.vertexAttribPointer(locNPos, 3, gl.FLOAT, false, 0, 0);
+          gl.drawArrays(gl.POINTS, 0, nNuc);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         }
       },
     };
@@ -542,11 +799,65 @@
           ctx.fillRect(sx, sy, 1.5, 1.5);
         }
         ctx.globalCompositeOperation = "source-over";
+        if (local.nuclei) {
+          for (const p of local.nuclei) {
+            const x = p[0] * invR, y = p[1] * invR, z = p[2] * invR;
+            const clipx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
+            const clipy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
+            const clipw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+            if (clipw <= 0.05) continue;
+            const sx = (clipx / clipw * 0.5 + 0.5) * w;
+            const sy = (1 - (clipy / clipw * 0.5 + 0.5)) * h;
+            ctx.fillStyle = "#e6d39a";
+            ctx.beginPath();
+            ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       },
     };
   }
 
   function bindControls() {
+    document.querySelectorAll("#mode-seg button").forEach((b) => {
+      b.addEventListener("click", () => setMode(b.dataset.mode));
+    });
+    document.querySelectorAll("#h2-mo-seg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.bonding = Number(b.dataset.bonding);
+        document.querySelectorAll("#h2-mo-seg button").forEach((x) => x.classList.toggle("on", x === b));
+        dirty = true;
+      });
+    });
+    $("h2-play").addEventListener("click", () => {
+      if (state.mode !== "h2") setMode("h2");
+      if (state.playing) {
+        state.playing = false;
+      } else {
+        if (state.h2t >= 0.999) state.h2t = 0;
+        state.playing = true;
+        lastFrameAt = 0;
+      }
+      syncH2Readout();
+    });
+    $("h2-reset").addEventListener("click", () => {
+      state.playing = false;
+      state.h2t = 0;
+      syncH2Readout();
+      dirty = true;
+    });
+    $("h2-t").addEventListener("input", (e) => {
+      state.playing = false;
+      state.h2t = Number(e.target.value) / 1000;
+      syncH2Readout();
+      updateFacts();
+    });
+    $("h2-t").addEventListener("change", () => { dirty = true; });
+    $("h2-speed").addEventListener("input", (e) => {
+      state.speed = Number(e.target.value) / 100;
+      $("h2-speed-val").textContent = `${state.speed.toFixed(2)}×`;
+    });
+
     $("sel-n").addEventListener("change", (e) => {
       state.n = Number(e.target.value);
       if (state.l >= state.n) state.l = state.n - 1;
@@ -661,7 +972,19 @@
     }, { passive: true });
   }
 
-  function loop() {
+  function loop(now) {
+    if (state.mode === "h2" && state.playing) {
+      const dt = lastFrameAt ? Math.min(64, now - lastFrameAt) : 16;
+      state.h2t += (dt / H2_DURATION_MS) * state.speed;
+      if (state.h2t >= 1) {
+        state.h2t = 1;
+        state.playing = false;
+      }
+      syncH2Readout();
+      updateFacts();
+      if (!sampling && now - lastSampleAt > 70) dirty = true;
+    }
+    lastFrameAt = now;
     if (dirty && mod && !sampling) refresh();
     if (renderer) renderer.draw();
     requestAnimationFrame(loop);

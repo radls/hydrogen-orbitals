@@ -1,6 +1,7 @@
 #include "wavefunction.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -272,6 +273,164 @@ KEEP void hydro_slice(int n, int l, int m, int real_mode, int square, int plane,
         z = v * rmax;
       }
       const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+      const float w = signed_weight(p, square);
+      out[j * width + i] = w;
+      absmax = std::max(absmax, std::fabs(w));
+    }
+  }
+  g_last_absmax = absmax;
+}
+
+// ---- H₂ LCAO-MO sampling (nuclei on z at ±R/2) ----
+
+KEEP double h2_overlap(double R) { return hydro::h2_overlap_1s(R); }
+KEEP double h2_rmax(double R) { return hydro::h2_rmax_for(R); }
+KEEP double h2_req(void) { return hydro::kH2Req; }
+KEEP double h2_rfar(void) { return hydro::kH2Rfar; }
+
+KEEP double h2_psi_re(double R, int bonding, double x, double y, double z) {
+  return hydro::h2_mo_at(R, bonding, x, y, z).re;
+}
+
+KEEP double h2_psi2(double R, int bonding, double x, double y, double z) {
+  return hydro::h2_psi2_at(R, bonding, x, y, z);
+}
+
+KEEP int h2_cloud(double R, int bonding, int square, int npoints,
+                  unsigned int seed, float* out_xyz, float* out_aux) {
+  if (npoints <= 0 || !out_xyz || !out_aux || !(R > 0.0) || !std::isfinite(R))
+    return 0;
+  R = std::max(0.05, std::min(R, 40.0));
+  const double S = hydro::h2_overlap_1s(R);
+  const double zA = -0.5 * R;
+  const double zB = 0.5 * R;
+  // Proposal q = (ψ_A² + ψ_B²)/2;  |ψ_MO|² / q ≤ 2 / (1±S).
+  const double den = bonding ? (1.0 + S) : (1.0 - S);
+  const double M = 2.0 / std::max(den, 1e-8) + 0.08;
+
+  Rng rng(seed ? seed : 0x4832B0ADu);
+  build_radial_cdf(1, 0, hydro::rmax_for(1, 0));
+
+  int filled = 0;
+  int guard = 0;
+  const int max_guard = npoints * 80 + 20000;
+  while (filled < npoints && guard < max_guard) {
+    ++guard;
+    const double zc = (rng.next() < 0.5) ? zA : zB;
+    const double r = sample_r(rng);
+    double dx, dy, dz;
+    sphere_dir(rng, dx, dy, dz);
+    const double x = r * dx;
+    const double y = r * dy;
+    const double z = r * dz + zc;
+
+    const hydro::Psi p = hydro::h2_mo_at(R, bonding, x, y, z);
+    const double rho = p.re * p.re;
+    const double a = hydro::ao_1s(x, y, z - zA);
+    const double b = hydro::ao_1s(x, y, z - zB);
+    const double q = 0.5 * (a * a + b * b);
+    if (q <= 1e-30) continue;
+    if (rng.next() * M * q > rho) continue;
+
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = signed_weight(p, square);
+    ++filled;
+  }
+  return filled;
+}
+
+KEEP int h2_shell(double R, int bonding, int square, int grid, float iso_frac,
+                  int max_points, float* out_xyz, float* out_aux) {
+  if (!out_xyz || !out_aux || max_points <= 0 || !(R > 0.0) || !std::isfinite(R))
+    return 0;
+  R = std::max(0.05, std::min(R, 40.0));
+  grid = std::max(16, std::min(grid, 56));
+  const double extent = hydro::h2_rmax_for(R);
+  const int N = grid;
+  static float rho[56 * 56 * 56];
+  static std::uint8_t signbit[56 * 56 * 56];
+  float mx = 0.f;
+  const double h = (2.0 * extent) / (N - 1);
+  for (int iz = 0; iz < N; ++iz) {
+    const double z = -extent + h * iz;
+    for (int iy = 0; iy < N; ++iy) {
+      const double y = -extent + h * iy;
+      for (int ix = 0; ix < N; ++ix) {
+        const double x = -extent + h * ix;
+        const hydro::Psi p = hydro::h2_mo_at(R, bonding, x, y, z);
+        const double mag2 = p.re * p.re;
+        const float val = static_cast<float>(square ? mag2 : std::sqrt(mag2));
+        const int idx = (iz * N + iy) * N + ix;
+        rho[idx] = val;
+        signbit[idx] = (p.re >= 0.0) ? 1 : 0;
+        if (val > mx) mx = val;
+      }
+    }
+  }
+  g_last_absmax = mx;
+  const float iso = std::max(mx * std::max(iso_frac, 0.005f), 1e-12f);
+  int filled = 0;
+  auto emit = [&](double x, double y, double z, float s) {
+    if (filled >= max_points) return;
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = s;
+    ++filled;
+  };
+  auto coord = [&](int i) { return -extent + h * i; };
+  auto idx3 = [&](int ix, int iy, int iz) { return (iz * N + iy) * N + ix; };
+
+  for (int iz = 0; iz < N && filled < max_points; ++iz) {
+    for (int iy = 0; iy < N && filled < max_points; ++iy) {
+      for (int ix = 0; ix < N && filled < max_points; ++ix) {
+        const int i0 = idx3(ix, iy, iz);
+        const float a = rho[i0];
+        const float sgn = signbit[i0] ? 1.f : -1.f;
+        auto edge = [&](int jx, int jy, int jz) {
+          if (jx < 0 || jy < 0 || jz < 0 || jx >= N || jy >= N || jz >= N) return;
+          const float b = rho[idx3(jx, jy, jz)];
+          if ((a >= iso) == (b >= iso)) return;
+          const float t = (iso - a) / (b - a + 1e-20f);
+          const double x = coord(ix) + t * (coord(jx) - coord(ix));
+          const double y = coord(iy) + t * (coord(jy) - coord(iy));
+          const double z = coord(iz) + t * (coord(jz) - coord(iz));
+          emit(x, y, z, sgn * iso);
+        };
+        edge(ix + 1, iy, iz);
+        edge(ix, iy + 1, iz);
+        edge(ix, iy, iz + 1);
+      }
+    }
+  }
+  return filled;
+}
+
+KEEP void h2_slice(double R, int bonding, int square, int plane, int width,
+                   int height, double extent, float* out) {
+  g_last_absmax = 0.f;
+  if (width <= 0 || height <= 0 || !out || !(R > 0.0) || !std::isfinite(R)) return;
+  R = std::max(0.05, std::min(R, 40.0));
+  if (!(extent > 0.0) || !std::isfinite(extent)) extent = hydro::h2_rmax_for(R);
+  float absmax = 0.f;
+  for (int j = 0; j < height; ++j) {
+    const double v = (0.5 - (j + 0.5) / height) * 2.0;
+    for (int i = 0; i < width; ++i) {
+      const double u = ((i + 0.5) / width) * 2.0 - 1.0;
+      double x = 0, y = 0, z = 0;
+      if (plane == 0) {
+        x = u * extent;
+        y = v * extent;
+      } else if (plane == 1) {
+        x = u * extent;
+        z = v * extent;
+      } else {
+        y = u * extent;
+        z = v * extent;
+      }
+      const hydro::Psi p = hydro::h2_mo_at(R, bonding, x, y, z);
       const float w = signed_weight(p, square);
       out[j * width + i] = w;
       absmax = std::max(absmax, std::fabs(w));

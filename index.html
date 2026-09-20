@@ -3,46 +3,87 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Hydrogen orbitals · Richard</title>
+  <title>Hydrogen orbitals · H₂ bond · Richard</title>
   <link rel="stylesheet" href="style.css"/>
 </head>
 <body>
   <header class="top">
     <div class="brand">
       <h1>Hydrogen orbitals</h1>
-      <p class="tagline">
+      <p class="tagline" id="tagline">
         Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span>
         of the electron — not Bohr planetary orbits.
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.1.0</span>
+      <span class="ver">v0.2.0</span>
       <span class="who">Richard · personal</span>
     </div>
   </header>
 
   <main class="layout">
     <aside class="panel picker">
-      <h2>Orbital</h2>
-      <div id="orbital-grid" class="orbital-grid"></div>
+      <h2>Mode</h2>
+      <div class="seg" id="mode-seg">
+        <button type="button" data-mode="atom" class="on">Atomic orbitals</button>
+        <button type="button" data-mode="h2">H₂ bond</button>
+      </div>
 
-      <h2>Quantum numbers</h2>
-      <div class="nlm">
-        <label>n
-          <select id="sel-n"></select>
-        </label>
-        <label>ℓ
-          <select id="sel-l"></select>
-        </label>
-        <label>m
-          <select id="sel-m"></select>
+      <div id="atom-panel">
+        <h2>Orbital</h2>
+        <div id="orbital-grid" class="orbital-grid"></div>
+
+        <h2>Quantum numbers</h2>
+        <div class="nlm">
+          <label>n
+            <select id="sel-n"></select>
+          </label>
+          <label>ℓ
+            <select id="sel-l"></select>
+          </label>
+          <label>m
+            <select id="sel-m"></select>
+          </label>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="real-mode" checked/>
+          Real combinations
+          <span class="hint-inline">(p<sub>x</sub>, d<sub>xy</sub>, …)</span>
         </label>
       </div>
-      <label class="check">
-        <input type="checkbox" id="real-mode" checked/>
-        Real combinations
-        <span class="hint-inline">(p<sub>x</sub>, d<sub>xy</sub>, …)</span>
-      </label>
+
+      <div id="h2-panel" hidden>
+        <h2>H₂ molecular orbital</h2>
+        <p class="disclaimer">
+          <strong>LCAO illustration</strong> of two H atoms forming H₂
+          (σ bonding) — the probability density <span class="math">|ψ<sub>MO</sub>|²</span>
+          of a one-electron molecular orbital, <em>not</em> full CI / exact H₂,
+          and not a classical balls-and-sticks picture.
+        </p>
+        <div class="seg" id="h2-mo-seg">
+          <button type="button" data-bonding="1" class="on">Bonding σ<sub>g</sub></button>
+          <button type="button" data-bonding="0">Antibonding σ<sub>u</sub>*</button>
+        </div>
+        <div class="transport">
+          <button type="button" id="h2-play" class="play">Play</button>
+          <button type="button" id="h2-reset">R far</button>
+        </div>
+        <label class="slider">
+          Internuclear R(t)
+          <input type="range" id="h2-t" min="0" max="1000" step="1" value="0"/>
+          <span id="h2-r-val">7.50 a₀</span>
+        </label>
+        <label class="slider">
+          Speed
+          <input type="range" id="h2-speed" min="25" max="300" step="5" value="100"/>
+          <span id="h2-speed-val">1.00×</span>
+        </label>
+        <p class="foot-note">
+          Nuclei A, B on z at ±R/2. Play: R from ~7.5 a₀ (two 1s clouds)
+          → 1.40 a₀ (H₂ equilibrium). Bonding density concentrates between
+          the nuclei.
+        </p>
+      </div>
 
       <h2>Density</h2>
       <div class="seg" id="square-seg">
@@ -64,7 +105,7 @@
         <span id="iso-val">0.08</span>
       </label>
 
-      <p class="foot-note">
+      <p class="foot-note" id="foot-note">
         Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals
         is the sign of ψ; point placement is the probability density.
       </p>
@@ -96,30 +137,58 @@
         <p id="slice-cap" class="slice-cap"></p>
       </div>
 
-      <h2>Science</h2>
-      <p>
-        Stationary states of the hydrogen atom (one electron, Coulomb potential)
-        in atomic units. The wavefunction is
-        <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r) Y<sub>ℓm</sub>(θ,φ)</span>
-        with associated Laguerre radial functions and spherical harmonics.
-      </p>
-      <p>
-        Energy depends only on n:
-        <span class="math">E<sub>n</sub> = −½ n<sup>−2</sup></span> Hartree
-        <span class="math">= −13.6&nbsp;eV / n²</span>
-        so <span class="math">E<sub>n</sub> ∝ −1/n²</span>.
-      </p>
-      <p class="muted">
-        This is not a planetary orbit. |ψ|² is the probability density of
-        finding the electron. Multi-electron atoms, packets, and spectra are
-        out of scope for v0.1.0.
-      </p>
+      <div id="science-atom">
+        <h2>Science</h2>
+        <p>
+          Stationary states of the hydrogen atom (one electron, Coulomb potential)
+          in atomic units. The wavefunction is
+          <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r) Y<sub>ℓm</sub>(θ,φ)</span>
+          with associated Laguerre radial functions and spherical harmonics.
+        </p>
+        <p>
+          Energy depends only on n:
+          <span class="math">E<sub>n</sub> = −½ n<sup>−2</sup></span> Hartree
+          <span class="math">= −13.6&nbsp;eV / n²</span>
+          so <span class="math">E<sub>n</sub> ∝ −1/n²</span>.
+        </p>
+        <p class="muted">
+          This is not a planetary orbit. |ψ|² is the probability density of
+          finding the electron. Multi-electron atoms, packets, and spectra are
+          out of scope for v0.2.0.
+        </p>
+      </div>
+
+      <div id="science-h2" hidden>
+        <h2>Science</h2>
+        <p>
+          Two hydrogen <strong>1s</strong> atomic orbitals on nuclei A and B
+          along <span class="math">z</span>, separated by <span class="math">R(t)</span>.
+          A simple <strong>LCAO</strong> (linear combination of atomic orbitals)
+          one-electron MO:
+        </p>
+        <p class="math-block">
+          σ<sub>g</sub> ≈ (ψ<sub>A</sub> + ψ<sub>B</sub>) / √(2(1+S))<br/>
+          σ<sub>u</sub>* ≈ (ψ<sub>A</sub> − ψ<sub>B</sub>) / √(2(1−S))
+        </p>
+        <p>
+          Overlap <span class="math">S = ⟨1s<sub>A</sub>|1s<sub>B</sub>⟩ = e<sup>−R</sup>(1+R+R²/3)</span>.
+          The cloud is the MO probability density <span class="math">|ψ|²</span>.
+          Gold markers are the two protons — not classical atoms.
+        </p>
+        <p class="muted">
+          Honest approximation: this is <em>not</em> the exact two-electron H₂
+          ground state (no correlation / full CI), not H₂⁺ either beyond the
+          same LCAO form, and not a balls-and-sticks cartoon. It is the usual
+          textbook picture of σ bonding as two 1s clouds approaching and
+          overlapping.
+        </p>
+      </div>
     </aside>
   </main>
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Closed-form hydrogenic orbitals · WASM compute · v0.1.0
+    Closed-form hydrogenic orbitals · LCAO H₂ illustration · WASM compute · v0.2.0
   </footer>
 
   <script src="hydrogen.js"></script>

@@ -182,4 +182,50 @@ inline double abs_psi_at(int n, int l, int m, int real_mode, double x, double y,
   return std::sqrt(psi2_at(n, l, m, real_mode, x, y, z));
 }
 
+// ---------------------------------------------------------------------------
+// H₂ LCAO-MO illustration (not full CI / not the exact two-electron H₂
+// wavefunction). One-electron MOs from 1s atomic orbitals on nuclei A, B.
+//
+// Nuclei on z: A at (0,0,−R/2), B at (0,0,+R/2).
+//   σ_g  bonding     = (ψ_A + ψ_B) / √(2(1+S))
+//   σ_u* antibonding = (ψ_A − ψ_B) / √(2(1−S))
+// Overlap S = ⟨1s_A|1s_B⟩ = e^{−R}(1 + R + R²/3)  (analytic, Z = 1).
+// Experimental H₂ bond length ≈ 1.40 a₀ (0.74 Å).
+// ---------------------------------------------------------------------------
+
+constexpr double kH2Req = 1.40;   // a₀, near experimental equilibrium
+constexpr double kH2Rfar = 7.50;  // a₀, well-separated 1s clouds
+
+inline double ao_1s(double x, double y, double z) {
+  return psi_at(1, 0, 0, 1, x, y, z).re;
+}
+
+// Analytic 1s–1s overlap on Z = 1 hydrogen.
+inline double h2_overlap_1s(double R) {
+  R = std::fabs(R);
+  if (R < 1e-12) return 1.0;
+  return std::exp(-R) * (1.0 + R + R * R / 3.0);
+}
+
+inline double h2_rmax_for(double R) {
+  return 0.5 * std::fabs(R) + rmax_for(1, 0);
+}
+
+// bonding != 0 → σ_g; bonding == 0 → σ_u*.
+inline Psi h2_mo_at(double R, int bonding, double x, double y, double z) {
+  const double half = 0.5 * R;
+  const double a = ao_1s(x, y, z + half);  // A at z = −R/2
+  const double b = ao_1s(x, y, z - half);  // B at z = +R/2
+  const double S = h2_overlap_1s(R);
+  const double den = bonding ? (1.0 + S) : (1.0 - S);
+  const double nrm = 1.0 / std::sqrt(std::max(2.0 * den, 1e-18));
+  const double psi = bonding ? nrm * (a + b) : nrm * (a - b);
+  return Psi{psi, 0.0};
+}
+
+inline double h2_psi2_at(double R, int bonding, double x, double y, double z) {
+  const Psi p = h2_mo_at(R, bonding, x, y, z);
+  return p.re * p.re + p.im * p.im;
+}
+
 }  // namespace hydro

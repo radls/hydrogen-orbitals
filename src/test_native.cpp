@@ -104,6 +104,70 @@ int main() {
   acc2p *= h2 * h2 * h2;
   expect_near("2pz ∫|ψ|² dV ~ 1", acc2p, 1.0, 0.05);
 
+  // ---- H₂ LCAO-MO (σ_g / σ_u*) ----
+  expect_near("S(0)=1", h2_overlap_1s(0.0), 1.0, 1e-12);
+  expect_near("S(∞)~0", h2_overlap_1s(20.0), 0.0, 1e-6);
+  // S(2) = e^{-2}(1+2+4/3) ≈ 0.586453
+  expect_near("S(2 a0)", h2_overlap_1s(2.0),
+              std::exp(-2.0) * (1.0 + 2.0 + 4.0 / 3.0), 1e-12);
+  if (!(h2_overlap_1s(1.4) > h2_overlap_1s(3.0) &&
+        h2_overlap_1s(3.0) > h2_overlap_1s(6.0))) {
+    std::fprintf(stderr, "FAIL S(R) should fall with R\n");
+    ++g_fail;
+  } else {
+    std::printf("ok   S(R) decreases\n");
+  }
+
+  const double Req = kH2Req;
+  const double psi_g_plus = h2_mo_at(Req, 1, 0, 0, 0.4).re;
+  const double psi_g_minus = h2_mo_at(Req, 1, 0, 0, -0.4).re;
+  expect_near("σ_g even in z", psi_g_plus, psi_g_minus, 1e-12);
+
+  const double psi_u_plus = h2_mo_at(Req, 0, 0, 0, 0.4).re;
+  const double psi_u_minus = h2_mo_at(Req, 0, 0, 0, -0.4).re;
+  expect_near("σ_u odd in z", psi_u_plus, -psi_u_minus, 1e-12);
+  expect_near("σ_u node at origin", h2_mo_at(Req, 0, 0, 0, 0).re, 0.0, 1e-12);
+
+  const double rho_mid = h2_psi2_at(Req, 1, 0, 0, 0);
+  const double rho_out = h2_psi2_at(Req, 1, 0, 0, Req);  // R/2 beyond B
+  if (!(rho_mid > 1.5 * rho_out)) {
+    std::fprintf(stderr, "FAIL σ_g density should concentrate between nuclei (mid %g vs out %g)\n",
+                 rho_mid, rho_out);
+    ++g_fail;
+  } else {
+    std::printf("ok   σ_g density between nuclei (%.4g > %.4g)\n", rho_mid, rho_out);
+  }
+  const double rho_u_mid = h2_psi2_at(Req, 0, 0, 0, 0);
+  if (!(rho_u_mid < 1e-18)) {
+    std::fprintf(stderr, "FAIL σ_u* midpoint density %g\n", rho_u_mid);
+    ++g_fail;
+  } else {
+    std::printf("ok   σ_u* nodal plane\n");
+  }
+
+  // Crude ∫|ψ_σg|² dV ~ 1 at equilibrium
+  {
+    const double box = 10.0;
+    const int N = 64;
+    const double h = 2.0 * box / N;
+    double accg = 0.0, accu = 0.0;
+    for (int iz = 0; iz < N; ++iz) {
+      const double z = -box + (iz + 0.5) * h;
+      for (int iy = 0; iy < N; ++iy) {
+        const double y = -box + (iy + 0.5) * h;
+        for (int ix = 0; ix < N; ++ix) {
+          const double x = -box + (ix + 0.5) * h;
+          accg += h2_psi2_at(Req, 1, x, y, z);
+          accu += h2_psi2_at(Req, 0, x, y, z);
+        }
+      }
+    }
+    accg *= h * h * h;
+    accu *= h * h * h;
+    expect_near("σ_g ∫|ψ|² dV ~ 1", accg, 1.0, 0.05);
+    expect_near("σ_u* ∫|ψ|² dV ~ 1", accu, 1.0, 0.05);
+  }
+
   if (g_fail) {
     std::fprintf(stderr, "\n%d check(s) failed\n", g_fail);
     return 1;

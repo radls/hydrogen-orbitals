@@ -1,12 +1,15 @@
 # Hydrogen orbitals
 
-**Version 0.1.0** — personal project for Richard / radls. Not Lippert.
+**Version 0.2.0** — personal project for Richard / radls. Not Lippert.
 
 A small browser app that evaluates hydrogen **electron orbitals** as the
 probability density **|ψ<sub>nlm</sub>(r,θ,φ)|²**, not Bohr planetary orbits.
 The wavefunction is computed in C++ (closed-form hydrogenic functions) and
 compiled to WebAssembly. A thin JS + WebGL front end draws a 3D point cloud
 or isosurface and a 2D planar slice.
+
+v0.2.0 adds an **H₂ bond** mode: an LCAO illustration of two H 1s orbitals
+approaching to form a σ molecular orbital.
 
 ## What it is
 
@@ -35,16 +38,39 @@ E_n ∝ −1/n²
 sampled from that density; colour on real orbitals is the **sign of ψ**
 (lobes), not a planetary trajectory.
 
-v1 covers **n ≤ 3**: 1s; 2s, 2p (m = −1,0,1); 3s, 3p, 3d (m = −2…2).
+Atomic mode covers **n ≤ 3**: 1s; 2s, 2p (m = −1,0,1); 3s, 3p, 3d (m = −2…2).
 
-Out of scope: multi-electron atoms, time-dependent packets, spectroscopy, VR.
+## H₂ bond (LCAO illustration)
+
+A second mode, **H₂ bond**, places two H **1s** atomic orbitals on nuclei A
+and B along z, a distance **R(t)** apart, and forms the usual one-electron MOs:
+
+```
+σ_g  bonding     ≈ (ψ_1s(A) + ψ_1s(B)) / √(2(1+S))
+σ_u* antibonding ≈ (ψ_1s(A) − ψ_1s(B)) / √(2(1−S))
+```
+
+The overlap **S = ⟨1s_A|1s_B⟩ = e<sup>−R</sup>(1 + R + R²/3)** is the analytic
+Z = 1 hydrogen 1s–1s integral (also checked numerically in `make test`).
+
+Play / pause / scrub animates R from well-separated clouds (~7.5 a₀) down to
+the experimental H₂ bond length (~1.40 a₀). Bonding |ψ<sub>MO</sub>|²
+concentrates between the two nuclear markers; antibonding has a nodal plane
+at the midpoint.
+
+This is **not** full configuration interaction, **not** the exact two-electron
+H₂ ground state, and **not** a classical balls-and-sticks model. It is the
+textbook LCAO picture of σ bond formation as a probability density.
+
+Out of scope: multi-electron atoms beyond this H₂ cartoon, time-dependent
+packets, spectroscopy, VR.
 
 ## Build
 
 Emscripten is required. On this machine:
 
 ```bash
-source /home/box/.local/emsdk/emsdk_env.sh
+source ~/.local/emsdk/emsdk_env.sh
 ./build.sh
 # or: make
 ```
@@ -52,7 +78,7 @@ source /home/box/.local/emsdk/emsdk_env.sh
 That runs `emcc -O3` on `src/hydrogen.cpp` and writes `hydrogen.js` +
 `hydrogen.wasm` next to `index.html`.
 
-Native sanity checks of the closed forms (no WASM):
+Native sanity checks of the closed forms and H₂ LCAO symmetry (no WASM):
 
 ```bash
 make test
@@ -66,16 +92,16 @@ WASM cannot load from `file://`. From the project directory:
 python3 -m http.server 8080
 ```
 
-Then open `http://localhost:8080/`.
+Then open `http://localhost:8080/`. Switch to **H₂ bond**, press **Play**.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `src/wavefunction.hpp` | Closed-form R<sub>nl</sub>, Y<sub>ℓm</sub>, real orbitals |
-| `src/hydrogen.cpp` | WASM exports: eval, cloud sample, isosurface, 2D slice |
-| `src/test_native.cpp` | g++ checks (R(0), E_n, signs, crude normalisation) |
-| `index.html`, `app.js`, `style.css` | UI |
+| `src/wavefunction.hpp` | Closed-form R<sub>nl</sub>, Y<sub>ℓm</sub>, real orbitals, H₂ LCAO |
+| `src/hydrogen.cpp` | WASM exports: eval, cloud sample, isosurface, 2D slice, H₂ sampling |
+| `src/test_native.cpp` | g++ checks (R(0), E_n, signs, σ_g/σ_u symmetry, normalisation) |
+| `index.html`, `app.js`, `style.css` | UI (atomic orbitals + H₂ bond mode) |
 | `Makefile`, `build.sh` | `emcc -O3` |
 
 ## Notes
@@ -85,3 +111,4 @@ Then open `http://localhost:8080/`.
   they are the usual pictures in chemistry textbooks.
 - Complex m densities are axisymmetric about z because |e<sup>imφ</sup>| = 1.
 - Distances in the UI are Bohr radii a₀.
+- H₂ mode samples |ψ_MO|² in C++ (WASM); the renderer stays JS/WebGL.

@@ -197,6 +197,68 @@ body {
   color: #f3e6c4;
 }
 
+#mode-seg button {
+  font-family: var(--font-serif);
+  font-size: 0.88rem;
+  padding: 0.48rem 0.3rem;
+}
+
+.disclaimer {
+  margin: 0 0 0.7rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--gold-dim);
+  background: #1a1710;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  color: #d4cbb8;
+  line-height: 1.4;
+}
+
+.disclaimer strong { color: var(--gold); font-weight: 600; }
+
+.transport {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.55rem;
+}
+
+.transport button {
+  appearance: none;
+  background: #1c1e26;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.38rem 0.7rem;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.transport button:hover { border-color: var(--gold-dim); }
+
+.transport .play {
+  background: #2a2418;
+  border-color: var(--gold);
+  color: #f3e6c4;
+  min-width: 5.2rem;
+}
+
+.transport .play.on {
+  background: #1c1e26;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.math-block {
+  font-family: var(--font-serif);
+  background: #1c1e26;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  line-height: 1.65;
+  color: #f3e6c4;
+}
+
 .slider { margin: 0.55rem 0; }
 .slider input { accent-color: var(--gold); }
 .slider span { font-family: var(--font-mono); font-size: 0.75rem; }
