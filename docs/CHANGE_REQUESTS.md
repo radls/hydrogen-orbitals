@@ -19,8 +19,8 @@ Land Mac + box; no push unless asked.
 | CR-003 | 2026-09-19 | paused | `352f3b5` | AI API v0 — local API for agents + `docs/AI_API.md`. (paused until CR-007/008 PASS) |
 | CR-004 | 2026-09-19 | deferred | — | Multi-element orbitals (roadmap). |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
-| CR-007 | 2026-09-20 | done | pending | Cloud density too high — reduce default so structure is readable. |
-| CR-008 | 2026-09-20 | done | pending | Origin still not centered in the viewport (re-debug camera). |
+| CR-007 | 2026-09-20 | done | `77f9cda` | Cloud density too high — reduce default so structure is readable. |
+| CR-008 | 2026-09-20 | done | `77f9cda` | Origin still not centered in the viewport (re-debug camera). |
 
 ## CR-001 — Center plot origin
 
@@ -68,7 +68,7 @@ Land Mac + box; no push unless asked.
 
 - **Opened:** 2026-09-20 (Richard via Alpha — re-test after CR-002)
 - **Closed:** 2026-09-20
-- **Status:** done (UI verified; commit pending)
+- **Status:** done (UI verified; fix commit `77f9cda`)
 - **Request:** Reduce default point-cloud / sample density (and/or opacity) so structure is readable, not a solid blob. Keep a control if useful; default must look clear.
 - **Fix:** Default points **22000** (slider still 8k–120k); cloud α≈0.30 / point size 3.2; shell α≈0.78. Version **0.2.3**.
 - **Verify:** 2p_z readable structure, not opaque blob. Shot: `shots/cr007-density-default.png`. Hero: `shots/cr007-008-hero.png`.
@@ -77,7 +77,7 @@ Land Mac + box; no push unless asked.
 
 - **Opened:** 2026-09-20 (Richard via Alpha — re-test after CR-001/002)
 - **Closed:** 2026-09-20
-- **Status:** done (UI verified; commit pending)
+- **Status:** done (UI verified; fix commit `77f9cda`)
 - **Request:** CR-001/002 did not satisfy. Re-debug camera/lookAt/canvas layout so the nucleus / H₂ midpoint is visually centered on load and after Reset view. Verify by rotating.
 - **Fix:** Lock `.layout` to `height: calc(100vh - …)` with side panels scrolling internally so the WebGL canvas center matches the visible panel center (tall side content no longer stretches the canvas off-screen).
 - **Verify:** origin on H/V midlines after load, rotate, Reset. Shots: `shots/cr008-centered-reset.png`, `shots/cr007-008-hero.png`.
