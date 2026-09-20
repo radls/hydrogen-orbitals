@@ -1,4 +1,4 @@
-/* Hydrogen orbitals v0.2.0 — thin JS + WebGL front end over the WASM module. */
+/* Hydrogen orbitals v0.2.1 — thin JS + WebGL front end over the WASM module. */
 (() => {
   "use strict";
 
@@ -134,6 +134,7 @@
         });
         syncNlmSelects();
         markNamed();
+        resetCamera();
         dirty = true;
       });
       root.appendChild(b);
@@ -217,7 +218,16 @@
       btn.classList.toggle("on", Number(btn.dataset.plane) === state.plane);
     });
     syncH2Readout();
+    resetCamera();
     dirty = true;
+  }
+
+  function resetCamera() {
+    state.yaw = 0.55;
+    state.pitch = 0.38;
+    state.dist = 2.7;
+    state.panX = 0;
+    state.panY = 0;
   }
 
   function updateFacts() {
@@ -511,22 +521,25 @@
   }
 
   function lookAt(eye, target, up) {
-    const zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-    let zl = Math.hypot(zx, zy, zz) || 1;
-    const z0 = zx / zl, z1 = zy / zl, z2 = zz / zl;
-    let xx = up[1] * z2 - up[2] * z1;
-    let xy = up[2] * z0 - up[0] * z2;
-    let xz = up[0] * z1 - up[1] * z0;
-    let xl = Math.hypot(xx, xy, xz) || 1;
-    xx /= xl; xy /= xl; xz /= xl;
-    const y0 = z1 * xz - z2 * xy;
-    const y1 = z2 * xx - z0 * xz;
-    const y2 = z0 * xy - z1 * xx;
+    // Column-major view matrix (WebGL): col0=right, col1=up, col2=back (eye-target).
+    let z0 = eye[0] - target[0];
+    let z1 = eye[1] - target[1];
+    let z2 = eye[2] - target[2];
+    let zl = Math.hypot(z0, z1, z2) || 1;
+    z0 /= zl; z1 /= zl; z2 /= zl;
+    let x0 = up[1] * z2 - up[2] * z1;
+    let x1 = up[2] * z0 - up[0] * z2;
+    let x2 = up[0] * z1 - up[1] * z0;
+    let xl = Math.hypot(x0, x1, x2) || 1;
+    x0 /= xl; x1 /= xl; x2 /= xl;
+    const y0 = z1 * x2 - z2 * x1;
+    const y1 = z2 * x0 - z0 * x2;
+    const y2 = z0 * x1 - z1 * x0;
     const m = new Float32Array(16);
-    m[0] = xx; m[1] = y0; m[2] = z0; m[3] = 0;
-    m[4] = xy; m[5] = y1; m[6] = z1; m[7] = 0;
-    m[8] = xz; m[9] = y2; m[10] = z2; m[11] = 0;
-    m[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    m[0] = x0; m[1] = x1; m[2] = x2; m[3] = 0;
+    m[4] = y0; m[5] = y1; m[6] = y2; m[7] = 0;
+    m[8] = z0; m[9] = z1; m[10] = z2; m[11] = 0;
+    m[12] = -(x0 * eye[0] + x1 * eye[1] + x2 * eye[2]);
     m[13] = -(y0 * eye[0] + y1 * eye[1] + y2 * eye[2]);
     m[14] = -(z0 * eye[0] + z1 * eye[1] + z2 * eye[2]);
     m[15] = 1;
@@ -537,8 +550,13 @@
     const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
     const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
     const d = state.dist;
-    const eye = [d * cp * sy + state.panX, d * sp + state.panY, d * cp * cy];
+    // Nucleus / H₂ midpoint sit at world origin; pan offsets the look target.
     const target = [state.panX, state.panY, 0];
+    const eye = [
+      target[0] + d * cp * sy,
+      target[1] + d * sp,
+      target[2] + d * cp * cy,
+    ];
     const P = perspective(50 * Math.PI / 180, aspect, 0.05, 40);
     const V = lookAt(eye, target, [0, 1, 0]);
     return mul4(P, V);
@@ -826,6 +844,7 @@
       b.addEventListener("click", () => {
         state.bonding = Number(b.dataset.bonding);
         document.querySelectorAll("#h2-mo-seg button").forEach((x) => x.classList.toggle("on", x === b));
+        resetCamera();
         dirty = true;
       });
     });
@@ -863,22 +882,26 @@
       if (state.l >= state.n) state.l = state.n - 1;
       syncNlmSelects();
       markNamed();
+      resetCamera();
       dirty = true;
     });
     $("sel-l").addEventListener("change", (e) => {
       state.l = Number(e.target.value);
       syncNlmSelects();
       markNamed();
+      resetCamera();
       dirty = true;
     });
     $("sel-m").addEventListener("change", (e) => {
       state.m = Number(e.target.value);
       markNamed();
+      resetCamera();
       dirty = true;
     });
     $("real-mode").addEventListener("change", (e) => {
       state.real = e.target.checked ? 1 : 0;
       markNamed();
+      resetCamera();
       dirty = true;
     });
     document.querySelectorAll("#square-seg button").forEach((b) => {
@@ -913,11 +936,7 @@
     });
     $("iso").addEventListener("change", () => { if (state.vis === "shell") dirty = true; });
     $("reset-cam").addEventListener("click", () => {
-      state.yaw = 0.55;
-      state.pitch = 0.38;
-      state.dist = 2.7;
-      state.panX = 0;
-      state.panY = 0;
+      resetCamera();
     });
 
     const canvas = $("gl");
@@ -994,6 +1013,7 @@
     renderOrbitalGrid();
     syncNlmSelects();
     bindControls();
+    resetCamera();
     renderer = createRenderer($("gl"));
     if (typeof HydrogenModule !== "function") {
       setStatus("hydrogen.js missing — run make");
