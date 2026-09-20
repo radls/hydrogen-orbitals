@@ -8,7 +8,7 @@ Land Mac + box; no push unless asked.
 
 ## Product vision (long-term — document, not full build yet)
 
-1. Orbitals for **all elements** (beyond H) — CR-004: n≤3, Z=1…8 Z_eff (**Scientist ACCEPT**). CR-017: HF/STO-3G default (smoke done; ACCEPT pending Scientist EUT).
+1. Orbitals for **all elements** (beyond H) — CR-004: n≤3, Z=1…8 Z_eff (**Scientist ACCEPT**). CR-017: HF/STO-3G default (**Scientist ACCEPT**). CR-018: small molecules.
 2. **Dynamic molecule building** UI + model (CR-005).
 3. **API for AI** to leverage the compute/visualizer (CR-003 v0 now; expand later).
 
@@ -29,7 +29,8 @@ Land Mac + box; no push unless asked.
 | CR-014 | 2026-09-20 | done | `34d534b` | Doc nit: CR-003-SPEC.md historical / refresh versions. |
 | CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
 | CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
-| CR-017 | 2026-09-20 | done (smoke) | `7492c22` | Hartree–Fock / STO-3G for H–O + H₂. ACCEPT pending Scientist EUT. |
+| CR-017 | 2026-09-20 | done | `7492c22` | Hartree–Fock / STO-3G for H–O + H₂. Scientist ACCEPT. |
+| CR-018 | 2026-09-20 | open | — | Molecules H₂O, O₂, CO₂, CO₃²⁻ under HF/STO-3G. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -173,7 +174,7 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 
 - **Opened:** 2026-09-20 (Richard via Alpha)
 - **Closed (smoke):** 2026-09-20
-- **Status:** done (smoke). Mac land `7492c22` (no push). **ACCEPT pending Scientist EUT.**
+- **Status:** done. **Scientist ACCEPT** 2026-09-20 via Alpha. Mac `7492c22` (+ `32249b2` docs). **Scientist ACCEPT 2026-09-20 via Alpha.**
 - **Request:** Replace Slater Z_eff hydrogenic cartoons with real HF/SCF for visualization + API.
   - Atoms Z=1…8 (n≤3 UI window): RHF closed shells; UHF open shells (policy documented). Basis STO-3G (name in UI/API). Canonical HF MOs as |ψ|²/sign(ψ). Report ε_i and E_HF. Honesty: “Hartree–Fock / STO-3G — not exact multi-e; no correlation.”
   - H₂: HF BO R-scan; bonding/antibonding from HF MOs; not full CI — say so. Element H-only.
@@ -183,4 +184,15 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 - **Verify (smoke, not Scientist EUT):** `./build.sh && make test && make api`; `/health` 0.5.0-api; `/v0/energy?method=hf&Z=2`; `/v0/ui/set?mode=atom&method=hf&Z=6&mo=3`.
 - **Accept bar:** Scientist theory spot-checks + live EUT + API drive.
 - **Land:** box local (no push); Mac + box; no push unless asked.
+- **Accept:** Scientist ACCEPT (physics + UI/API EUT) 2026-09-20 via Alpha.
 
+## CR-018 — Molecules H₂O, O₂, CO₂, CO₃²⁻ (HF/STO-3G)
+
+- **Opened:** 2026-09-20 (Richard via Alpha)
+- **Status:** open / implementing
+- **Request:** Add fixed-geometry molecules under existing HF/STO-3G (CR-017):
+  - H₂O (neutral), O₂ (neutral open-shell UHF), CO₂ (neutral), **CO₃²⁻ carbonate** (charge documented; not neutral CO₃)
+  - Canonical HF MOs; ε_i, E_HF, ⟨S²⟩ if UHF; UI molecule picker + API/drive
+  - Honesty: HF/STO-3G — not exact; no correlation; not full CI
+- **Out of scope:** CR-005 builder, DFT/CI, geometry opt UI
+- **Land:** Mac; no push. ACCEPT pending Scientist EUT.
