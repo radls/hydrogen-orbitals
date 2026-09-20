@@ -17,7 +17,7 @@ Land Mac + box; no push unless asked.
 | CR-001 | 2026-09-19 | done | `42413b6` | Plot origin off the view screen; center it (atomic + H₂). |
 | CR-002 | 2026-09-19 | done | `6ed46de` | Usability / visual barrier pass (v0.2.2). |
 | CR-003 | 2026-09-19 | done | `352f3b5` | AI API v0 — local API for agents + `docs/AI_API.md`. |
-| CR-004 | 2026-09-20 | done | — | Multi-element n≤3 orbitals Z=1…8 (H–O); Z_eff honesty. ACCEPT pending Scientist EUT. |
+| CR-004 | 2026-09-20 | done | `a89cd86` | Multi-element n≤3 orbitals Z=1…8 (H–O); Z_eff honesty. ACCEPT pending Scientist EUT. |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
 | CR-007 | 2026-09-20 | done | `77f9cda` | Cloud density too high — reduce default so structure is readable. |
 | CR-008 | 2026-09-20 | done | `77f9cda` | Origin still not centered in the viewport (re-debug camera). |
@@ -67,7 +67,7 @@ Land Mac + box; no push unless asked.
   - Theory honesty: multi-electron is **not** exact H; use stated approximation (e.g. hydrogenic with Z_eff / Slater-type screening); label clearly in UI + `docs/AI_API.md` /modes
   - C++/WASM compute; API exposes element+orbital; UI↔API drive (CR-009) must work for element switch
   - Usable/meaningful visuals; Scientist does UI+API EUT for accept
-- **Fix:** Slater-type Z_eff table in `wavefunction.hpp` (fixed, no per-frame invention). Hydrogenic ρ = 2 Z_eff r / n; E = −Z_eff²/(2n²); ⟨r⟩ and rmax scale as 1/Z_eff. Element picker H…O; H₂ forced Z=1. App **0.3.0**; API **0.4.0-api**. `/v0/elements`, `/v0/zeff`, optional `Z=` / `element=` on atomic endpoints and UI drive.
+- **Fix:** Slater-type Z_eff table in `wavefunction.hpp` (fixed, no per-frame invention). Hydrogenic ρ = 2 Z_eff r / n; E = −Z_eff²/(2n²); ⟨r⟩ and rmax scale as 1/Z_eff. Element picker H…O; H₂ forced Z=1. App **0.3.0**; API **0.4.0-api**. Mac land `a89cd86` (no push). `/v0/elements`, `/v0/zeff`, optional `Z=` / `element=` on atomic endpoints and UI drive.
 - **Verify (smoke, not Scientist EUT):** `./build.sh && make api`; `/v0/zeff?Z=6&n=2&l=1`; energy n=1 Z=1 → −0.5; energy n=1 Z=2 → −Z_eff²/2 (He 1s); `/v0/ui/set?mode=atom&Z=8&n=2&l=1&m=0`.
 - **Accept:** pending Scientist EUT.
 
