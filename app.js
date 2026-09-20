@@ -1,6 +1,17 @@
-/* Hydrogen orbitals v0.2.4 — thin JS + WebGL front end over the WASM module. */
+/* Hydrogenic orbitals v0.3.0 — thin JS + WebGL front end over the WASM module. */
 (() => {
   "use strict";
+
+  const ELEMENTS = [
+    { Z: 1, symbol: "H", name: "Hydrogen" },
+    { Z: 2, symbol: "He", name: "Helium" },
+    { Z: 3, symbol: "Li", name: "Lithium" },
+    { Z: 4, symbol: "Be", name: "Beryllium" },
+    { Z: 5, symbol: "B", name: "Boron" },
+    { Z: 6, symbol: "C", name: "Carbon" },
+    { Z: 7, symbol: "N", name: "Nitrogen" },
+    { Z: 8, symbol: "O", name: "Oxygen" },
+  ];
 
   const ORBITALS = [
     { id: "1s", n: 1, l: 0, m: 0, name: "1s", plane: 1 },
@@ -24,11 +35,25 @@
   const H2_R_EQ = 1.4;
   const H2_DURATION_MS = 5500;
   const SHELL_GRID = 84;
-  const ASSET_VER = "0.2.4";
+  const ASSET_VER = "0.3.0";
   const API_ORIGIN = "http://127.0.0.1:8787";
   const API_POLL_MS = 250;
+  const HONESTY = "hydrogenic Z_eff approx — not exact multi-e";
+  // Same fixed Slater-type table as src/wavefunction.hpp (1s,2s,2p,3s,3p,3d).
+  const ZEFF_TABLE = {
+    1: [1.00, 1.00, 1.00, 1.00, 1.00, 1.00],
+    2: [1.70, 1.00, 1.00, 1.00, 1.00, 1.00],
+    3: [2.70, 1.30, 1.00, 1.00, 1.00, 1.00],
+    4: [3.70, 1.95, 1.60, 1.00, 1.00, 1.00],
+    5: [4.70, 2.60, 2.60, 1.00, 1.00, 1.00],
+    6: [5.70, 3.25, 3.25, 1.00, 1.00, 1.00],
+    7: [6.70, 3.90, 3.90, 1.00, 1.00, 1.00],
+    8: [7.70, 4.55, 4.55, 1.00, 1.00, 1.00],
+  };
   const TAGLINE_ATOM =
-    'Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span> of the electron — not Bohr planetary orbits.';
+    'Hydrogenic |ψ<sub>nlm</sub>|² with Slater-type Z_eff (H–O, n≤3) — not Bohr orbits; not exact multi-e.';
+  const TAGLINE_ATOM_H =
+    'Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span> of the H-atom electron — not Bohr planetary orbits.';
   const TAGLINE_H2_BOND =
     'Two H atoms forming H<sub>2</sub> (σ bonding). LCAO illustration of the MO probability density <span class="math">|ψ|²</span> — not full CI / exact H<sub>2</sub>.';
   const TAGLINE_H2_ANTI =
@@ -40,6 +65,7 @@
 
   const state = {
     mode: "atom",
+    Z: 1,
     n: 2,
     l: 1,
     m: 0,
@@ -79,10 +105,32 @@
     return new Float32Array(buf, ptr, count);
   }
 
-  function prettyName() {
-    if (state.mode === "h2") {
-      return state.bonding ? "H₂ σ_g (LCAO)" : "H₂ σ_u* (LCAO)";
+  function currentElement() {
+    return ELEMENTS.find((e) => e.Z === state.Z) || ELEMENTS[0];
+  }
+
+  function zeffCol(n, l) {
+    if (n === 1 && l === 0) return 0;
+    if (n === 2 && l === 0) return 1;
+    if (n === 2 && l === 1) return 2;
+    if (n === 3 && l === 0) return 3;
+    if (n === 3 && l === 1) return 4;
+    if (n === 3 && l === 2) return 5;
+    return -1;
+  }
+
+  function zeffValue() {
+    if (mod && typeof mod._hydro_zeff === "function") {
+      const z = mod._hydro_zeff(state.Z, state.n, state.l);
+      if (Number.isFinite(z) && z > 0) return z;
     }
+    const col = zeffCol(state.n, state.l);
+    const row = ZEFF_TABLE[state.Z];
+    if (row && col >= 0) return row[col];
+    return 1;
+  }
+
+  function prettyOrbital() {
     const hit = ORBITALS.find(
       (o) => o.n === state.n && o.l === state.l && o.m === state.m && state.real,
     );
@@ -90,6 +138,13 @@
     const ell = L_NAME[state.l] || String(state.l);
     if (state.real) return `${state.n}${ell} (m̃=${state.m})`;
     return `${state.n}${ell}, m=${state.m}`;
+  }
+
+  function prettyName() {
+    if (state.mode === "h2") {
+      return state.bonding ? "H₂ σ_g (LCAO)" : "H₂ σ_u* (LCAO)";
+    }
+    return `${currentElement().symbol} ${prettyOrbital()}`;
   }
 
   function setStatus(msg) {
@@ -120,6 +175,44 @@
     if (state.m < -state.l) state.m = -state.l;
     if (state.m > state.l) state.m = state.l;
     sm.value = String(state.m);
+  }
+
+  function setElement(Z, opts) {
+    const el = ELEMENTS.find((e) => e.Z === (Z | 0));
+    if (!el) return;
+    const resetCam = !opts || opts.resetCam !== false;
+    if (state.mode === "h2") {
+      state.Z = 1;
+      markElement();
+      return;
+    }
+    state.Z = el.Z;
+    markElement();
+    syncModeCopy();
+    if (resetCam) resetCamera();
+    dirty = true;
+  }
+
+  function markElement() {
+    document.querySelectorAll("#element-grid button").forEach((b) => {
+      b.classList.toggle("on", Number(b.dataset.z) === state.Z);
+    });
+  }
+
+  function renderElementGrid() {
+    const root = $("element-grid");
+    if (!root) return;
+    root.innerHTML = "";
+    for (const e of ELEMENTS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.z = String(e.Z);
+      b.innerHTML = `${e.symbol}<small>Z=${e.Z}</small>`;
+      b.title = `${e.name} (Z=${e.Z})`;
+      if (e.Z === state.Z) b.classList.add("on");
+      b.addEventListener("click", () => setElement(e.Z));
+      root.appendChild(b);
+    }
   }
 
   function renderOrbitalGrid() {
@@ -161,14 +254,14 @@
     });
   }
 
-  function energyCopy(n) {
-    const Eh = -0.5 / (n * n);
+  function energyCopy(n, zeff) {
+    const z = zeff;
+    const Eh = -(z * z) / (2 * n * n);
     const eV = Eh * 27.211386245988;
-    return {
-      hartree: Eh,
-      eV,
-      html: `E<sub>n</sub> = −½ n<sup>−2</sup> = ${Eh.toFixed(4)} Ha ≈ ${eV.toFixed(2)} eV`,
-    };
+    const html = state.Z === 1
+      ? `E<sub>n</sub> = −½ n<sup>−2</sup> = ${Eh.toFixed(4)} Ha ≈ ${eV.toFixed(2)} eV`
+      : `E = −Z<sub>eff</sub>²/(2n²) = ${Eh.toFixed(4)} Ha ≈ ${eV.toFixed(2)} eV`;
+    return { hartree: Eh, eV, html };
   }
 
   function h2R() {
@@ -178,7 +271,7 @@
   }
 
   function h2ViewRmax() {
-    const a1s = mod ? mod._hydro_rmax(1, 0) : 6.8;
+    const a1s = mod ? mod._hydro_rmax(1, 0, 1) : 6.8;
     return 0.5 * H2_R_FAR + a1s;
   }
 
@@ -210,6 +303,7 @@
       state.plane = 1;
       state.playing = false;
       if (state.h2t > 0.999) state.h2t = 0;
+      // H₂ stays H-only (Z=1 LCAO); picker lives in atom-panel (hidden).
     } else {
       state.playing = false;
       state.plane = state.atomPlane;
@@ -245,10 +339,18 @@
     const bonding = !!state.bonding;
     $("tagline").innerHTML = h2
       ? (bonding ? TAGLINE_H2_BOND : TAGLINE_H2_ANTI)
-      : TAGLINE_ATOM;
+      : (state.Z === 1 ? TAGLINE_ATOM_H : TAGLINE_ATOM);
     $("foot-note").textContent = h2
-      ? "Sampled from the LCAO MO density |ψ|² (or |ψ|). Colour is the sign of ψ_MO. Gold markers: nuclei A, B."
-      : "Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals is the sign of ψ; point placement is the probability density.";
+      ? "Sampled from the LCAO MO density |ψ|² (or |ψ|). Colour is the sign of ψ_MO. Gold markers: nuclei A, B. H only (Z=1)."
+      : (state.Z === 1
+        ? "Sampled from the exact hydrogenic |ψ|² (or |ψ|). Colour on real orbitals is the sign of ψ; point placement is the probability density."
+        : `Sampled from hydrogenic |ψ|² with Slater-type Z_eff for ${currentElement().symbol}. ${HONESTY}. Colour is the sign of ψ.`);
+    const honesty = $("element-honesty");
+    if (honesty) {
+      honesty.innerHTML = state.Z === 1
+        ? `<strong>exact one-electron H</strong> (Z_eff = 1). Other elements use Slater-type Z_eff — ${HONESTY}.`
+        : `<strong>${HONESTY}.</strong> ${currentElement().name} (Z=${state.Z}) shown as a hydrogenic orbital with Slater-type screening, not an exact multi-electron eigenfunction.`;
+    }
     const kind = $("h2-kind");
     if (kind) kind.textContent = bonding ? "σ bonding" : "σ* antibonding";
     const h2foot = $("h2-foot");
@@ -280,6 +382,7 @@
 
   function updateFacts() {
     syncLegend();
+    const approx = $("hud-approx");
     if (state.mode === "h2") {
       const R = h2R();
       const S = h2Overlap(R);
@@ -292,8 +395,12 @@
       $("hud-name").textContent = prettyName();
       $("hud-en").innerHTML =
         `R = ${R.toFixed(2)} a₀ · S = ${S.toFixed(3)} · |ψ<sub>MO</sub>|²`;
+      if (approx) {
+        approx.textContent = "H₂ LCAO from H 1s (Z=1) — not full CI / not exact H₂";
+      }
       $("facts").innerHTML = `
         <dt>picture</dt><dd>LCAO-MO (not full CI)</dd>
+        <dt>element</dt><dd>H only (Z=1)</dd>
         <dt>MO</dt><dd>${mo}</dd>
         <dt>shown</dt><dd>${state.square ? "probability density |ψ|²" : "magnitude |ψ|"}</dd>
         <dt>R</dt><dd>${R.toFixed(3)} a₀</dd>
@@ -306,21 +413,43 @@
       `;
       return;
     }
-    const E = energyCopy(state.n);
+    const el = currentElement();
+    const zeff = zeffValue();
+    const E = energyCopy(state.n, zeff);
     $("hud-name").textContent = prettyName();
     $("hud-en").innerHTML = E.html;
-    const rmax = mod ? mod._hydro_rmax(state.n, state.l) : state.rmax;
+    if (approx) {
+      approx.textContent = `${el.symbol}  Z=${el.Z}  Z_eff=${zeff.toFixed(2)}  ·  ${HONESTY}`;
+    }
+    const rmax = mod ? mod._hydro_rmax(state.n, state.l, state.Z) : state.rmax;
     state.rmax = rmax;
+    const expectR = (3 * state.n * state.n - state.l * (state.l + 1)) / (2 * zeff);
     $("facts").innerHTML = `
+      <dt>element</dt><dd>${el.name} (${el.symbol})</dd>
+      <dt>Z</dt><dd>${el.Z}</dd>
+      <dt>Z_eff</dt><dd>${zeff.toFixed(2)}</dd>
+      <dt>theory</dt><dd>${HONESTY}</dd>
       <dt>n, ℓ, m</dt><dd>${state.n}, ${state.l}, ${state.m}</dd>
       <dt>orbital</dt><dd>${prettyName()}</dd>
       <dt>angular</dt><dd>${state.real ? "real Y (chemistry)" : "complex Y_ℓm"}</dd>
       <dt>shown</dt><dd>${state.square ? "probability density |ψ|²" : "magnitude |ψ|"}</dd>
-      <dt>E_n</dt><dd>${E.hartree.toFixed(6)} Ha</dd>
-      <dt>E_n</dt><dd>${E.eV.toFixed(3)} eV</dd>
-      <dt>⟨r⟩</dt><dd>${(0.5 * (3 * state.n * state.n - state.l * (state.l + 1))).toFixed(2)} a₀</dd>
+      <dt>E</dt><dd>${E.hartree.toFixed(6)} Ha</dd>
+      <dt>E</dt><dd>${E.eV.toFixed(3)} eV</dd>
+      <dt>⟨r⟩</dt><dd>${expectR.toFixed(2)} a₀</dd>
       <dt>box</dt><dd>±${rmax.toFixed(1)} a₀</dd>
     `;
+    const lead = $("science-atom-lead");
+    if (lead) {
+      lead.innerHTML = state.Z === 1
+        ? `Stationary states of the <strong>hydrogen</strong> atom (one electron, Coulomb potential) in atomic units. The wavefunction is <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r) Y<sub>ℓm</sub>(θ,φ)</span> with associated Laguerre radial functions and spherical harmonics.`
+        : `<strong>${el.name}</strong> (Z=${el.Z}) shown as a <em>hydrogenic</em> orbital with Slater-type Z_eff = ${zeff.toFixed(2)} for this (n,ℓ). <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r; Z_eff) Y<sub>ℓm</sub>(θ,φ)</span>, ρ = 2 Z_eff r / n. This is <strong>not</strong> an exact multi-electron eigenfunction.`;
+    }
+    const en = $("science-atom-energy");
+    if (en) {
+      en.innerHTML = state.Z === 1
+        ? `Energy depends only on n: <span class="math">E<sub>n</sub> = −½ n<sup>−2</sup></span> Hartree <span class="math">= −13.6&nbsp;eV / n²</span>.`
+        : `Hydrogenic energy <span class="math">E = −Z_eff² / (2 n²)</span> = ${E.hartree.toFixed(4)} Ha ≈ ${E.eV.toFixed(2)} eV, with Z_eff = ${zeff.toFixed(2)} — ${HONESTY}.`;
+    }
   }
 
   function sampleCloud() {
@@ -352,12 +481,12 @@
         }
       } else if (state.vis === "shell") {
         count = mod._hydro_shell(
-          state.n, state.l, state.m, state.real, state.square,
+          state.n, state.l, state.m, state.real, state.square, state.Z,
           SHELL_GRID, state.iso, npoints, xyzPtr, auxPtr,
         );
       } else {
         count = mod._hydro_cloud(
-          state.n, state.l, state.m, state.real, state.square,
+          state.n, state.l, state.m, state.real, state.square, state.Z,
           npoints, (Math.random() * 1e9) | 0, xyzPtr, auxPtr,
         );
       }
@@ -392,6 +521,8 @@
         R,
         vis: state.vis,
         nlm: [state.n, state.l, state.m],
+        Z: state.Z,
+        Z_eff: zeffValue(),
       });
     }
   }
@@ -446,7 +577,7 @@
         );
       } else {
         mod._hydro_slice(
-          state.n, state.l, state.m, state.real, state.square,
+          state.n, state.l, state.m, state.real, state.square, state.Z,
           state.plane, w, h, ptr,
         );
       }
@@ -507,7 +638,9 @@
         "Gold dots: nuclei. Copper = ψ > 0, steel = ψ < 0. LCAO, not exact H₂.";
     } else {
       $("slice-cap").textContent =
-        `${state.square ? "|ψ|²" : "|ψ|"} slice through ${planeName}. ` +
+        `${state.square ? "|ψ|²" : "|ψ|"} slice through ${planeName}` +
+        ` · ${currentElement().symbol} Z=${state.Z} Z_eff=${zeffValue().toFixed(2)}. ` +
+        (state.Z > 1 ? `${HONESTY}. ` : "Exact H-atom. ") +
         (state.real ? "Copper = ψ > 0, steel = ψ < 0." : "Brightness ∝ density (axisymmetric for complex m).");
     }
   }
@@ -930,6 +1063,20 @@
     if (d.mode === "atom" || d.mode === "h2") {
       setMode(d.mode, { resetCam: false });
     }
+    if (d.element != null && String(d.element).length) {
+      const raw = String(d.element).trim();
+      const hit = ELEMENTS.find(
+        (e) => e.symbol.toLowerCase() === raw.toLowerCase()
+          || e.name.toLowerCase() === raw.toLowerCase()
+          || String(e.Z) === raw,
+      );
+      if (hit) state.Z = hit.Z;
+    }
+    if (d.Z != null) {
+      const Z = Number(d.Z) | 0;
+      if (Z >= 1 && Z <= 8) state.Z = Z;
+    }
+    if (state.mode === "h2") state.Z = 1;
     if (d.n != null) state.n = clamp(Number(d.n) | 0, 1, 3);
     if (d.l != null) state.l = Number(d.l) | 0;
     if (d.m != null) state.m = Number(d.m) | 0;
@@ -966,6 +1113,7 @@
     if (realEl) realEl.checked = !!state.real;
     syncNlmSelects();
     markNamed();
+    markElement();
     document.querySelectorAll("#h2-mo-seg button").forEach((b) => {
       b.classList.toggle("on", Number(b.dataset.bonding) === state.bonding);
     });
@@ -1232,6 +1380,7 @@
   }
 
   async function main() {
+    renderElementGrid();
     renderOrbitalGrid();
     syncNlmSelects();
     bindControls();

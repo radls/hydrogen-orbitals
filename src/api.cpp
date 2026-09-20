@@ -1,5 +1,7 @@
-// Local JSON HTTP API for the hydrogenic / H₂ C++ core (CR-003 / CR-009 / CR-010 / CR-011).
+// Local JSON HTTP API for the hydrogenic / H₂ C++ core
+// (CR-003 / CR-009 / CR-010 / CR-011 / CR-004).
 // Binds 127.0.0.1 only. No auth. Single-threaded (sampling uses process-global state).
+// Multi-electron Z=2…8 uses Slater-type Z_eff — not exact multi-e.
 
 #include "wavefunction.hpp"
 
@@ -25,11 +27,11 @@
 
 extern "C" {
 float hydro_last_absmax(void);
-int hydro_cloud(int n, int l, int m, int real_mode, int square, int npoints,
+int hydro_cloud(int n, int l, int m, int real_mode, int square, int Z, int npoints,
                 unsigned int seed, float* out_xyz, float* out_aux);
-int hydro_shell(int n, int l, int m, int real_mode, int square, int grid,
+int hydro_shell(int n, int l, int m, int real_mode, int square, int Z, int grid,
                 float iso_frac, int max_points, float* out_xyz, float* out_aux);
-void hydro_slice(int n, int l, int m, int real_mode, int square, int plane,
+void hydro_slice(int n, int l, int m, int real_mode, int square, int Z, int plane,
                  int width, int height, float* out);
 int h2_cloud(double R, int bonding, int square, int npoints, unsigned int seed,
              float* out_xyz, float* out_aux);
@@ -41,7 +43,7 @@ void h2_slice(double R, int bonding, int square, int plane, int width, int heigh
 
 namespace {
 
-constexpr const char* kApiVersion = "0.3.1-api";
+constexpr const char* kApiVersion = "0.4.0-api";
 constexpr const char* kApiName = "hydrogen-orbitals";
 constexpr int kDefaultPort = 8787;
 constexpr int kCloudCap = 2000;
@@ -472,6 +474,49 @@ static void require_nl(int n, int l) {
   }
 }
 
+static int parse_Z(const Query& q) {
+  const std::string* el = qget(q, "element");
+  const bool have_z = qhas(q, "Z") && qget(q, "Z");
+  int Z_from_el = 0;
+  int Z_from_z = 0;
+  if (el) {
+    const hydro::Element* e = hydro::element_by_symbol_or_name(el->c_str());
+    if (!e) throw HttpError{400, "unknown element (expected H..O or Z=1..8)"};
+    Z_from_el = e->Z;
+  }
+  if (have_z) {
+    Z_from_z = parse_int(q, "Z");
+    if (!hydro::valid_Z(Z_from_z)) {
+      throw HttpError{400, "invalid Z (expected integer 1..8)"};
+    }
+  }
+  if (Z_from_el && Z_from_z && Z_from_el != Z_from_z) {
+    throw HttpError{400, "Z and element disagree"};
+  }
+  if (Z_from_el) return Z_from_el;
+  if (Z_from_z) return Z_from_z;
+  return 1;
+}
+
+static void require_Z_nl(int Z, int n, int l) {
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
+  require_nl(n, l);
+}
+
+static void append_atom_meta(std::string& s, int Z, int n, int l) {
+  const hydro::Element* e = hydro::element_by_Z(Z);
+  const double zeff = hydro::zeff_for(Z, n, l);
+  s += "\"Z\":";
+  s += std::to_string(Z);
+  s += ",\"element\":\"";
+  s += json_escape(e ? e->symbol : "?");
+  s += "\",\"Z_eff\":";
+  append_num(s, zeff);
+  s += ",\"note\":\"";
+  s += json_escape(hydro::kZeffNote);
+  s += "\"";
+}
+
 static double require_R(const Query& q, bool allow_zero) {
   const double R = parse_double_req(q, "R");
   if (allow_zero) {
@@ -494,9 +539,55 @@ static std::string handle_health() {
 static std::string handle_modes() {
   return "{\"modes\":[\"atom\",\"h2\"],"
          "\"descriptions\":{"
-         "\"atom\":\"Hydrogenic atomic orbitals as |ψ_nlm|² (or |ψ|). UI covers n≤3.\","
-         "\"h2\":\"H₂ LCAO-MO illustration: σ_g bonding / σ_u* antibonding from 1s AOs. Not full CI.\""
+         "\"atom\":\"Hydrogenic atomic orbitals as |ψ_nlm|² (or |ψ|) with Slater-type Z_eff for Z=1…8 (H–O), n≤3. hydrogenic Z_eff approx — not exact multi-e.\","
+         "\"h2\":\"H₂ LCAO-MO illustration (H only, Z=1): σ_g bonding / σ_u* antibonding from 1s AOs. Not full CI. Element picker forced H.\""
          "}}";
+}
+
+static std::string handle_elements() {
+  std::string s = "{\"elements\":[";
+  bool first = true;
+  for (const hydro::Element& e : hydro::kElements) {
+    if (!first) s += ',';
+    first = false;
+    s += "{\"Z\":";
+    s += std::to_string(e.Z);
+    s += ",\"symbol\":\"";
+    s += json_escape(e.symbol);
+    s += "\",\"name\":\"";
+    s += json_escape(e.name);
+    s += "\"}";
+  }
+  s += "],\"note\":\"";
+  s += json_escape(hydro::kZeffNoteLong);
+  s += "\"}";
+  return s;
+}
+
+static std::string handle_zeff(const Query& q) {
+  const int Z = parse_Z(q);
+  const int n = parse_int(q, "n");
+  const int l = parse_int(q, "l");
+  require_Z_nl(Z, n, l);
+  if (n > hydro::kNMax) {
+    throw HttpError{400, "invalid n (Z_eff table covers n=1..3)"};
+  }
+  const double zeff = hydro::zeff_for(Z, n, l);
+  const hydro::Element* e = hydro::element_by_Z(Z);
+  std::string s = "{\"Z\":";
+  s += std::to_string(Z);
+  s += ",\"n\":";
+  s += std::to_string(n);
+  s += ",\"l\":";
+  s += std::to_string(l);
+  s += ",\"Z_eff\":";
+  append_num(s, zeff);
+  s += ",\"element\":\"";
+  s += json_escape(e ? e->symbol : "?");
+  s += "\",\"note\":\"";
+  s += json_escape(hydro::kZeffNoteLong);
+  s += "\"}";
+  return s;
 }
 
 static std::string handle_orbitals() {
@@ -523,13 +614,20 @@ static std::string handle_orbitals() {
 
 static std::string handle_energy(const Query& q) {
   const int n = parse_int(q, "n");
-  require_n(n);
+  const int l = parse_int_opt(q, "l", 0);
+  const int Z = parse_Z(q);
+  require_Z_nl(Z, n, l);
+  const double zeff = hydro::zeff_for(Z, n, l);
   std::string s = "{\"n\":";
   s += std::to_string(n);
+  s += ",\"l\":";
+  s += std::to_string(l);
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += ",\"hartree\":";
-  append_num(s, hydro::energy_hartree(n));
+  append_num(s, hydro::energy_hartree(n, zeff));
   s += ",\"eV\":";
-  append_num(s, hydro::energy_eV(n));
+  append_num(s, hydro::energy_eV(n, zeff));
   s += "}";
   return s;
 }
@@ -537,13 +635,17 @@ static std::string handle_energy(const Query& q) {
 static std::string handle_rmax(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
-  require_nl(n, l);
+  const int Z = parse_Z(q);
+  require_Z_nl(Z, n, l);
+  const double zeff = hydro::zeff_for(Z, n, l);
   std::string s = "{\"n\":";
   s += std::to_string(n);
   s += ",\"l\":";
   s += std::to_string(l);
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += ",\"rmax_a0\":";
-  append_num(s, hydro::rmax_for(n, l));
+  append_num(s, hydro::rmax_for(n, l, zeff));
   s += "}";
   return s;
 }
@@ -551,13 +653,17 @@ static std::string handle_rmax(const Query& q) {
 static std::string handle_expect_r(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
-  require_nl(n, l);
+  const int Z = parse_Z(q);
+  require_Z_nl(Z, n, l);
+  const double zeff = hydro::zeff_for(Z, n, l);
   std::string s = "{\"n\":";
   s += std::to_string(n);
   s += ",\"l\":";
   s += std::to_string(l);
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += ",\"expect_r_a0\":";
-  append_num(s, hydro::expect_r(n, l));
+  append_num(s, hydro::expect_r(n, l, zeff));
   s += "}";
   return s;
 }
@@ -566,16 +672,21 @@ static std::string handle_psi(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
   const int m = parse_int(q, "m");
+  const int Z = parse_Z(q);
   const int real_mode = parse_flag_opt(q, "real", 1);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
   require_nlm(n, l, m);
-  const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
+  const double zeff = hydro::zeff_for(Z, n, l);
+  const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z, zeff);
   std::string s = "{\"re\":";
   append_num(s, p.re);
   s += ",\"im\":";
   append_num(s, real_mode ? 0.0 : p.im);
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += "}";
   return s;
 }
@@ -584,16 +695,21 @@ static std::string handle_density(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
   const int m = parse_int(q, "m");
+  const int Z = parse_Z(q);
   const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
   require_nlm(n, l, m);
-  const double mag2 = hydro::psi2_at(n, l, m, real_mode, x, y, z);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
+  const double zeff = hydro::zeff_for(Z, n, l);
+  const double mag2 = hydro::psi2_at(n, l, m, real_mode, x, y, z, zeff);
   const double value = square ? mag2 : std::sqrt(mag2);
   std::string s = "{\"value\":";
   append_num(s, value);
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += "}";
   return s;
 }
@@ -627,17 +743,21 @@ static std::string handle_cloud(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
   const int m = parse_int(q, "m");
+  const int Z = parse_Z(q);
   const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   long long requested = kDefaultNpoints;
   const int npoints = parse_npoints(q, &requested);
   const unsigned int seed = parse_seed_opt(q);
   require_nlm(n, l, m);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   std::vector<float> xyz(static_cast<size_t>(npoints) * 3);
   std::vector<float> aux(static_cast<size_t>(npoints));
   const int count =
-      hydro_cloud(n, l, m, real_mode, square, npoints, seed, xyz.data(), aux.data());
+      hydro_cloud(n, l, m, real_mode, square, Z, npoints, seed, xyz.data(), aux.data());
   std::string s = points_json(count, requested, xyz.data(), aux.data());
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += "}";
   return s;
 }
@@ -764,21 +884,29 @@ static std::string handle_slice(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
   const int m = parse_int(q, "m");
+  const int Z = parse_Z(q);
   const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   const int plane = parse_plane(q);
   const int width = parse_dim(q, "width", 64);
   const int height = parse_dim(q, "height", 64);
   require_nlm(n, l, m);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   std::vector<float> values(static_cast<size_t>(width) * static_cast<size_t>(height));
-  hydro_slice(n, l, m, real_mode, square, plane, width, height, values.data());
-  return slice_json(width, height, hydro_last_absmax(), values.data());
+  hydro_slice(n, l, m, real_mode, square, Z, plane, width, height, values.data());
+  std::string s = slice_json(width, height, hydro_last_absmax(), values.data());
+  s.pop_back();  // drop closing }
+  s += ",";
+  append_atom_meta(s, Z, n, l);
+  s += "}";
+  return s;
 }
 
 static std::string handle_shell(const Query& q) {
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
   const int m = parse_int(q, "m");
+  const int Z = parse_Z(q);
   const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   const int grid = parse_grid(q);
@@ -786,11 +914,14 @@ static std::string handle_shell(const Query& q) {
   long long requested = kDefaultNpoints;
   const int max_points = parse_max_points(q, &requested);
   require_nlm(n, l, m);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   std::vector<float> xyz(static_cast<size_t>(max_points) * 3);
   std::vector<float> aux(static_cast<size_t>(max_points));
-  const int count = hydro_shell(n, l, m, real_mode, square, grid, iso, max_points,
+  const int count = hydro_shell(n, l, m, real_mode, square, Z, grid, iso, max_points,
                                 xyz.data(), aux.data());
   std::string s = points_json(count, requested, xyz.data(), aux.data());
+  s += ",";
+  append_atom_meta(s, Z, n, l);
   s += "}";
   return s;
 }
@@ -832,6 +963,7 @@ static std::string handle_h2_shell(const Query& q) {
 
 struct UiState {
   std::string mode = "atom";
+  int Z = 1;
   int n = 2;
   int l = 1;
   int m = 0;
@@ -852,9 +984,17 @@ static UiState g_applied;
 static bool g_reset_camera_served = false;
 
 static void append_ui_fields(std::string& s, const UiState& u) {
+  const hydro::Element* e = hydro::element_by_Z(u.Z);
+  const double zeff = hydro::zeff_for(u.Z, u.n, u.l);
   s += "\"mode\":\"";
   s += json_escape(u.mode);
-  s += "\",\"n\":";
+  s += "\",\"Z\":";
+  s += std::to_string(u.Z);
+  s += ",\"element\":\"";
+  s += json_escape(e ? e->symbol : "H");
+  s += "\",\"Z_eff\":";
+  append_num(s, zeff);
+  s += ",\"n\":";
   s += std::to_string(u.n);
   s += ",\"l\":";
   s += std::to_string(u.l);
@@ -918,6 +1058,10 @@ static std::string handle_ui_set(const Query& q) {
   if (const std::string* v = qget(q, "mode")) {
     if (*v != "atom" && *v != "h2") throw HttpError{400, "invalid mode (expected atom or h2)"};
     next.mode = *v;
+    any = true;
+  }
+  if (qhas(q, "Z") || qget(q, "element")) {
+    next.Z = parse_Z(q);
     any = true;
   }
   if (qhas(q, "n")) {
@@ -987,6 +1131,8 @@ static std::string handle_ui_set(const Query& q) {
   if (!any) throw HttpError{400, "no UI fields to set"};
 
   clamp_ui_nlm(next);
+  if (next.mode == "h2") next.Z = 1;  // H₂ is H-only LCAO (Z=1)
+  if (!hydro::valid_Z(next.Z)) next.Z = 1;
   if (!hydro::valid_nlm(next.n, next.l, next.m)) {
     throw HttpError{400, "invalid n,l,m"};
   }
@@ -1022,6 +1168,8 @@ static std::string dispatch(const std::string& method, const std::string& path, 
   if (path == "/health") return handle_health();
   if (path == "/v0/modes") return handle_modes();
   if (path == "/v0/orbitals") return handle_orbitals();
+  if (path == "/v0/elements") return handle_elements();
+  if (path == "/v0/zeff") return handle_zeff(q);
   if (path == "/v0/energy") return handle_energy(q);
   if (path == "/v0/rmax") return handle_rmax(q);
   if (path == "/v0/expect_r") return handle_expect_r(q);

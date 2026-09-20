@@ -130,6 +130,57 @@ body {
 
 .panel h2:first-child { margin-top: 0.15rem; }
 
+.element-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.3rem;
+}
+
+.element-grid button {
+  appearance: none;
+  background: #1c1e26;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.32rem 0.15rem;
+  font: inherit;
+  font-family: var(--font-serif);
+  cursor: pointer;
+  line-height: 1.15;
+}
+
+.element-grid button small {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+.element-grid button:hover { border-color: var(--gold-dim); }
+.element-grid button.on {
+  background: #2a2418;
+  border-color: var(--gold);
+  color: #f3e6c4;
+}
+.element-grid button.on small { color: #c4a35a; }
+.element-grid button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.honesty {
+  margin: 0.45rem 0 0.55rem;
+}
+
+.hud-approx {
+  margin-top: 0.28rem;
+  max-width: 22rem;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  color: var(--gold);
+  line-height: 1.35;
+}
+
 .orbital-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

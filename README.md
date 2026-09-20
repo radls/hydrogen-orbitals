@@ -1,50 +1,53 @@
 # Hydrogen orbitals
 
-**Version 0.2.4** — personal project for Richard / radls. Not Lippert.
+**Version 0.3.0** — personal project for Richard / radls. Not Lippert.
 
-A small browser app that evaluates hydrogen **electron orbitals** as the
+A small browser app that evaluates **hydrogenic electron orbitals** as the
 probability density **|ψ<sub>nlm</sub>(r,θ,φ)|²**, not Bohr planetary orbits.
-The wavefunction is computed in C++ (closed-form hydrogenic functions) and
-compiled to WebAssembly. A thin JS + WebGL front end draws a 3D point cloud
-or isosurface and a 2D planar slice.
+**Z = 1…8 (H–O)** and **n ≤ 3**. Z = 1 is the exact H-atom solution; Z = 2…8
+uses **Slater-type Z_eff** (hydrogenic Z_eff approx — **not** exact multi-e).
+The wavefunction is computed in C++ and compiled to WebAssembly. A thin JS +
+WebGL front end draws a 3D point cloud or isosurface and a 2D planar slice.
 
 v0.2.0 added an **H₂ bond** mode: an LCAO illustration of two H 1s orbitals
-approaching to form a σ molecular orbital. v0.2.2 was a usability pass
-(brighter clouds, denser isosurfaces, framing, bonding/antibonding copy).
-**v0.2.4** tunes default cloud density for readability and locks the layout
-height so the plot origin stays centered in the visible viewport. **v0.2.4**
-adds a UI↔API drive bridge (the local API can set the live visualizer), plus
-HTTP ⟨r⟩ / slice / isosurface. A local **AI API** (`./ho-api`, see
+approaching to form a σ molecular orbital (H only, Z = 1). v0.2.2–0.2.4 were
+usability, density, camera, and UI↔API drive. **v0.3.0** adds the H–O element
+picker and Z_eff physics. A local **AI API** (`./ho-api`, **0.4.0-api**, see
 `docs/AI_API.md`) is available for agents.
 
 ## What it is
 
-Stationary states of the hydrogen atom (one electron, Coulomb potential) in
-**atomic units** (ℏ = m<sub>e</sub> = e = a<sub>0</sub> = 1, Z = 1):
+Hydrogenic orbitals in **atomic units** (ℏ = m<sub>e</sub> = e = a<sub>0</sub> = 1)
+with effective nuclear charge **Z_eff(Z, n, ℓ)** (Slater-type screening):
 
 ```
-ψ_nlm(r, θ, φ) = R_nl(r) Y_lm(θ, φ)
+ψ_nlm(r, θ, φ) = R_nl(r; Z_eff) Y_lm(θ, φ)
+ρ = 2 Z_eff r / n
 ```
 
 - Radial part **R<sub>nl</sub>**: associated Laguerre polynomials
-  L<sub>n−ℓ−1</sub><sup>2ℓ+1</sup>(2r/n), with the usual hydrogenic
-  normalisation.
+  L<sub>n−ℓ−1</sub><sup>2ℓ+1</sup>(ρ), with hydrogenic normalisation including
+  Z_eff<sup>3/2</sup>.
 - Angular part: spherical harmonics Y<sub>ℓm</sub>, or the standard **real**
   combinations used in chemistry (p<sub>x</sub>, p<sub>y</sub>, p<sub>z</sub>,
   d<sub>z²</sub>, d<sub>xz</sub>, d<sub>yz</sub>, d<sub>x²−y²</sub>, d<sub>xy</sub>).
 
-Energy depends only on n:
+Energy in this approximation:
 
 ```
-E_n = −1/(2 n²) Hartree = −13.6 eV / n²
-E_n ∝ −1/n²
+E = −Z_eff² / (2 n²) Hartree
+⟨r⟩ = [3n² − ℓ(ℓ+1)] / (2 Z_eff) a₀
 ```
+
+For **hydrogen (Z = 1)** this is exact (Z_eff = 1, E<sub>n</sub> = −1/(2n²)).
+For **He–O** it is **not** an exact multi-electron eigenfunction.
 
 |ψ|² is the probability density of finding the electron. The 3D cloud is
 sampled from that density; colour on real orbitals is the **sign of ψ**
 (lobes), not a planetary trajectory.
 
-Atomic mode covers **n ≤ 3**: 1s; 2s, 2p (m = −1,0,1); 3s, 3p, 3d (m = −2…2).
+Atomic mode covers **n ≤ 3** for **Z = 1…8** (H, He, Li, Be, B, C, N, O):
+1s; 2s, 2p; 3s, 3p, 3d. Element picker is disabled in H₂ mode (H only).
 
 ## H₂ bond (LCAO illustration)
 
@@ -68,8 +71,9 @@ This is **not** full configuration interaction, **not** the exact two-electron
 H₂ ground state, and **not** a classical balls-and-sticks model. It is the
 textbook LCAO picture of σ bond formation as a probability density.
 
-Out of scope: multi-electron atoms beyond this H₂ cartoon, time-dependent
-packets, spectroscopy, VR.
+Out of scope: exact multi-electron atoms (beyond hydrogenic Z_eff),
+time-dependent packets, spectroscopy, VR, molecules other than the H₂ LCAO
+cartoon.
 
 ## Build
 
@@ -93,9 +97,10 @@ make test
 ## Local AI API
 
 A small native HTTP server (`ho-api`) exposes the same C++ core as JSON on
-`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.2.4**;
-the API reports `0.3.1-api`. See **`docs/AI_API.md`** for endpoints, curl
-examples, the UI drive (`/v0/ui/set`), and the in-browser WASM `cwrap` names.
+`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.3.0**;
+the API reports `0.4.0-api`. See **`docs/AI_API.md`** for endpoints, the Z_eff
+table, curl examples, the UI drive (`/v0/ui/set` with `Z` / `element`), and
+the in-browser WASM `cwrap` names.
 
 ```bash
 make api          # uses ~/.local/bin/g++ when present (or g++ / Apple clang++)

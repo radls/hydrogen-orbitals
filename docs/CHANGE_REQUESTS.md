@@ -8,7 +8,7 @@ Land Mac + box; no push unless asked.
 
 ## Product vision (long-term — document, not full build yet)
 
-1. Orbitals for **all elements** (beyond H) — CR-004 scoped first: n≤3, Z=1…8 with Z_eff honesty (**ready** after 009–011).
+1. Orbitals for **all elements** (beyond H) — CR-004 scoped first: n≤3, Z=1…8 with Z_eff honesty (**done** smoke; ACCEPT pending Scientist EUT).
 2. **Dynamic molecule building** UI + model (CR-005).
 3. **API for AI** to leverage the compute/visualizer (CR-003 v0 now; expand later).
 
@@ -17,7 +17,7 @@ Land Mac + box; no push unless asked.
 | CR-001 | 2026-09-19 | done | `42413b6` | Plot origin off the view screen; center it (atomic + H₂). |
 | CR-002 | 2026-09-19 | done | `6ed46de` | Usability / visual barrier pass (v0.2.2). |
 | CR-003 | 2026-09-19 | done | `352f3b5` | AI API v0 — local API for agents + `docs/AI_API.md`. |
-| CR-004 | 2026-09-20 | ready | — | Multi-element n≤3 orbitals Z=1…8 (H–O); unblocked after CR-009–011. |
+| CR-004 | 2026-09-20 | done | — | Multi-element n≤3 orbitals Z=1…8 (H–O); Z_eff honesty. ACCEPT pending Scientist EUT. |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
 | CR-007 | 2026-09-20 | done | `77f9cda` | Cloud density too high — reduce default so structure is readable. |
 | CR-008 | 2026-09-20 | done | `77f9cda` | Origin still not centered in the viewport (re-debug camera). |
@@ -57,16 +57,19 @@ Land Mac + box; no push unless asked.
 - **Fix:** Native C++ HTTP server `src/api.cpp` + `make api` → `./ho-api [--port 8787]`. Binds 127.0.0.1, CORS open, no auth. Reuses `wavefunction.hpp` and cloud sampling from `hydrogen.cpp` (no emscripten). App UI **0.2.3**; API version **0.3.0-api**. Doc: `docs/AI_API.md` (curl + WASM cwrap names).
 - **Verify:** `curl http://127.0.0.1:8787/health` → `{ok, version:"0.3.0-api", name}`; energy n=1 (−0.5 Ha); 1s ψ(0)=1/√π; cloud cap 2000; H₂ S(2), σ_g/σ_u* midpoint, nuclei in cloud JSON.
 
-## CR-004 — Multi-element orbitals n≤3, Z=1…8 (queued)
+## CR-004 — Multi-element orbitals n≤3, Z=1…8 (H–O)
 
 - **Opened:** 2026-09-19 (Richard via Alpha); **scoped 2026-09-20**
-- **Status:** ready (unblocked 2026-09-20 — CR-009–011 implemented; Z_eff honesty bar unchanged). Do not start until Alpha/Richard greenlight after Scientist EUT on 009–011 if they want a hold; otherwise next after this land.
+- **Closed (smoke):** 2026-09-20
+- **Status:** done (box local smoke). **ACCEPT pending Scientist EUT.**
 - **Request (scoped):** Electron orbitals with **n≤3** for **all elements up to oxygen** (Z=1…8: H, He, Li, Be, B, C, N, O).
   - UI: pick element + orbital (1s, 2s, 2p, 3s, 3p, 3d as applicable for n≤3)
   - Theory honesty: multi-electron is **not** exact H; use stated approximation (e.g. hydrogenic with Z_eff / Slater-type screening); label clearly in UI + `docs/AI_API.md` /modes
   - C++/WASM compute; API exposes element+orbital; UI↔API drive (CR-009) must work for element switch
   - Usable/meaningful visuals; Scientist does UI+API EUT for accept
-- **Queue order:** CR-009 → CR-010 → CR-011 → **then CR-004**.
+- **Fix:** Slater-type Z_eff table in `wavefunction.hpp` (fixed, no per-frame invention). Hydrogenic ρ = 2 Z_eff r / n; E = −Z_eff²/(2n²); ⟨r⟩ and rmax scale as 1/Z_eff. Element picker H…O; H₂ forced Z=1. App **0.3.0**; API **0.4.0-api**. `/v0/elements`, `/v0/zeff`, optional `Z=` / `element=` on atomic endpoints and UI drive.
+- **Verify (smoke, not Scientist EUT):** `./build.sh && make api`; `/v0/zeff?Z=6&n=2&l=1`; energy n=1 Z=1 → −0.5; energy n=1 Z=2 → −Z_eff²/2 (He 1s); `/v0/ui/set?mode=atom&Z=8&n=2&l=1&m=0`.
+- **Accept:** pending Scientist EUT.
 
 
 ## CR-005 — Dynamic molecule builder (backlog)
@@ -96,6 +99,8 @@ Land Mac + box; no push unless asked.
 
 
 ## CR-009 — UI↔API drive bridge (priority)
+
+- **Accept:** Scientist ACCEPT 2026-09-20 via Alpha (with CR-010/011).
 
 - **Opened:** 2026-09-20 (Scientist EUT via Alpha)
 - **Closed:** 2026-09-20

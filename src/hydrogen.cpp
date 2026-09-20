@@ -43,18 +43,32 @@ double g_r[kCdfBins];
 int g_cdf_n = -1;
 int g_cdf_l = -1;
 double g_cdf_rmax = 0.0;
+double g_cdf_zeff = -1.0;
 float g_last_absmax = 1.f;
+
+int clamp_Z(int Z) {
+  if (Z < 1) return 1;
+  if (Z > hydro::kZMax) return hydro::kZMax;
+  return Z;
+}
+
+double zeff_of(int Z, int n, int l) {
+  const double z = hydro::zeff_for(clamp_Z(Z), n, l);
+  return z > 0.0 ? z : 1.0;
+}
 
 // Marching-edges iso grid. 96³ ≈ 0.88M cells; shared (not re-entrant).
 constexpr int kShellGridMax = 96;
 float g_shell_rho[kShellGridMax * kShellGridMax * kShellGridMax];
 std::uint8_t g_shell_sign[kShellGridMax * kShellGridMax * kShellGridMax];
 
-void build_radial_cdf(int n, int l, double rmax) {
-  if (g_cdf_n == n && g_cdf_l == l && g_cdf_rmax == rmax) return;
+void build_radial_cdf(int n, int l, double rmax, double zeff = 1.0) {
+  zeff = hydro::sanitize_zeff(zeff);
+  if (g_cdf_n == n && g_cdf_l == l && g_cdf_rmax == rmax && g_cdf_zeff == zeff) return;
   g_cdf_n = n;
   g_cdf_l = l;
   g_cdf_rmax = rmax;
+  g_cdf_zeff = zeff;
   const double dr = rmax / (kCdfBins - 1);
   double acc = 0.0;
   g_cdf[0] = 0.0;
@@ -63,7 +77,7 @@ void build_radial_cdf(int n, int l, double rmax) {
   for (int i = 1; i < kCdfBins; ++i) {
     const double r = dr * i;
     g_r[i] = r;
-    const double R = hydro::radial_R(n, l, r);
+    const double R = hydro::radial_R(n, l, r, zeff);
     const double pdf = r * r * R * R;
     acc += 0.5 * (prev + pdf) * dr;
     g_cdf[i] = acc;
@@ -137,27 +151,39 @@ float signed_weight(const hydro::Psi& p, int square) {
 
 extern "C" {
 
-KEEP double hydro_energy(int n) { return hydro::energy_hartree(n); }
-KEEP double hydro_energy_ev(int n) { return hydro::energy_eV(n); }
-KEEP double hydro_rmax(int n, int l) { return hydro::rmax_for(n, l); }
+KEEP double hydro_zeff(int Z, int n, int l) { return hydro::zeff_for(Z, n, l); }
+KEEP double hydro_energy(int n, int l, int Z) {
+  return hydro::energy_hartree(n, zeff_of(Z, n, l));
+}
+KEEP double hydro_energy_ev(int n, int l, int Z) {
+  return hydro::energy_eV(n, zeff_of(Z, n, l));
+}
+KEEP double hydro_rmax(int n, int l, int Z) {
+  return hydro::rmax_for(n, l, zeff_of(Z, n, l));
+}
+KEEP double hydro_expect_r(int n, int l, int Z) {
+  return hydro::expect_r(n, l, zeff_of(Z, n, l));
+}
 KEEP float hydro_last_absmax(void) { return g_last_absmax; }
 
-KEEP double hydro_psi_re(int n, int l, int m, int real_mode, double x, double y,
-                         double z) {
-  return hydro::psi_at(n, l, m, real_mode, x, y, z).re;
+KEEP double hydro_psi_re(int n, int l, int m, int real_mode, int Z, double x,
+                         double y, double z) {
+  return hydro::psi_at(n, l, m, real_mode, x, y, z, zeff_of(Z, n, l)).re;
 }
 
-KEEP double hydro_psi_im(int n, int l, int m, int real_mode, double x, double y,
-                         double z) {
-  return hydro::psi_at(n, l, m, real_mode, x, y, z).im;
+KEEP double hydro_psi_im(int n, int l, int m, int real_mode, int Z, double x,
+                         double y, double z) {
+  return hydro::psi_at(n, l, m, real_mode, x, y, z, zeff_of(Z, n, l)).im;
 }
 
-KEEP int hydro_cloud(int n, int l, int m, int real_mode, int square, int npoints,
-                     unsigned int seed, float* out_xyz, float* out_aux) {
+KEEP int hydro_cloud(int n, int l, int m, int real_mode, int square, int Z,
+                     int npoints, unsigned int seed, float* out_xyz,
+                     float* out_aux) {
   if (!hydro::valid_nlm(n, l, m) || npoints <= 0 || !out_xyz || !out_aux) return 0;
-  const double rmax = hydro::rmax_for(n, l);
+  const double zeff = zeff_of(Z, n, l);
+  const double rmax = hydro::rmax_for(n, l, zeff);
   Rng rng(seed ? seed : 0xC0FFEEu);
-  build_radial_cdf(n, l, rmax);
+  build_radial_cdf(n, l, rmax, zeff);
   const double y2max = estimate_y2max(l, m, real_mode, rng);
 
   int filled = 0;
@@ -173,7 +199,7 @@ KEEP int hydro_cloud(int n, int l, int m, int real_mode, int square, int npoints
     const double x = r * dx;
     const double y = r * dy;
     const double z = r * dz;
-    const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+    const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z, zeff);
     out_xyz[3 * filled + 0] = static_cast<float>(x);
     out_xyz[3 * filled + 1] = static_cast<float>(y);
     out_xyz[3 * filled + 2] = static_cast<float>(z);
@@ -187,13 +213,14 @@ KEEP int hydro_cloud(int n, int l, int m, int real_mode, int square, int npoints
   return filled;
 }
 
-KEEP int hydro_shell(int n, int l, int m, int real_mode, int square, int grid,
-                     float iso_frac, int max_points, float* out_xyz,
+KEEP int hydro_shell(int n, int l, int m, int real_mode, int square, int Z,
+                     int grid, float iso_frac, int max_points, float* out_xyz,
                      float* out_aux) {
   if (!hydro::valid_nlm(n, l, m) || !out_xyz || !out_aux || max_points <= 0)
     return 0;
   grid = std::max(16, std::min(grid, kShellGridMax));
-  const double rmax = hydro::rmax_for(n, l);
+  const double zeff = zeff_of(Z, n, l);
+  const double rmax = hydro::rmax_for(n, l, zeff);
   const int N = grid;
   float* rho = g_shell_rho;
   std::uint8_t* signbit = g_shell_sign;
@@ -206,7 +233,7 @@ KEEP int hydro_shell(int n, int l, int m, int real_mode, int square, int grid,
       const double y = -extent + h * iy;
       for (int ix = 0; ix < N; ++ix) {
         const double x = -extent + h * ix;
-        const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+        const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z, zeff);
         const double mag2 = p.re * p.re + p.im * p.im;
         const float val = static_cast<float>(square ? mag2 : std::sqrt(mag2));
         const int idx = (iz * N + iy) * N + ix;
@@ -255,11 +282,12 @@ KEEP int hydro_shell(int n, int l, int m, int real_mode, int square, int grid,
   return filled;
 }
 
-KEEP void hydro_slice(int n, int l, int m, int real_mode, int square, int plane,
-                      int width, int height, float* out) {
+KEEP void hydro_slice(int n, int l, int m, int real_mode, int square, int Z,
+                      int plane, int width, int height, float* out) {
   g_last_absmax = 0.f;
   if (!hydro::valid_nlm(n, l, m) || width <= 0 || height <= 0 || !out) return;
-  const double rmax = hydro::rmax_for(n, l);
+  const double zeff = zeff_of(Z, n, l);
+  const double rmax = hydro::rmax_for(n, l, zeff);
   float absmax = 0.f;
   for (int j = 0; j < height; ++j) {
     const double v = (0.5 - (j + 0.5) / height) * 2.0;  // +up
@@ -276,7 +304,7 @@ KEEP void hydro_slice(int n, int l, int m, int real_mode, int square, int plane,
         y = u * rmax;
         z = v * rmax;
       }
-      const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+      const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z, zeff);
       const float w = signed_weight(p, square);
       out[j * width + i] = w;
       absmax = std::max(absmax, std::fabs(w));
@@ -313,7 +341,7 @@ KEEP int h2_cloud(double R, int bonding, int square, int npoints,
   const double M = 2.0 / std::max(den, 1e-8) + 0.08;
 
   Rng rng(seed ? seed : 0x4832B0ADu);
-  build_radial_cdf(1, 0, hydro::rmax_for(1, 0));
+  build_radial_cdf(1, 0, hydro::rmax_for(1, 0, 1.0), 1.0);
 
   int filled = 0;
   int guard = 0;

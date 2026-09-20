@@ -34,6 +34,26 @@ int main() {
   expect_near("E2 / E1", energy_hartree(2) / energy_hartree(1), 0.25, 1e-15);
   expect_near("E3 ∝ 1/n^2", energy_hartree(3), -0.5 / 9.0, 1e-15);
 
+  // Slater-type Z_eff table (hydrogenic approx — not exact multi-e)
+  expect_near("Z_eff H 1s", zeff_for(1, 1, 0), 1.00, 1e-12);
+  expect_near("Z_eff He 1s", zeff_for(2, 1, 0), 1.70, 1e-12);
+  expect_near("Z_eff Li 2s", zeff_for(3, 2, 0), 1.30, 1e-12);
+  expect_near("Z_eff C 2p", zeff_for(6, 2, 1), 3.25, 1e-12);
+  expect_near("Z_eff O 2p", zeff_for(8, 2, 1), 4.55, 1e-12);
+  expect_near("Z_eff C 3d (virtual floor)", zeff_for(6, 3, 2), 1.00, 1e-12);
+  expect_near("E He 1s = -Z_eff^2/2", energy_hartree(1, zeff_for(2, 1, 0)),
+              -(1.70 * 1.70) / 2.0, 1e-12);
+  expect_near("⟨r⟩ C 2p = 5/Z_eff", expect_r(2, 1, zeff_for(6, 2, 1)),
+              5.0 / 3.25, 1e-12);
+  expect_near("rmax scales 1/Z_eff", rmax_for(2, 1, 3.25) * 3.25, rmax_for(2, 1, 1.0),
+              1e-12);
+  {
+    const double zeff = zeff_for(2, 1, 0);
+    const double psi0 = psi_at(1, 0, 0, 1, 0, 0, 0, zeff).re;
+    expect_near("He 1s ψ(0) = Z_eff^{3/2}/√π", psi0,
+                std::pow(zeff, 1.5) / std::sqrt(pi), 1e-12);
+  }
+
   // 2pz positive on +z, node in xy plane
   const double pz_plus = psi_at(2, 1, 0, 1, 0, 0, 2).re;
   const double pz_minus = psi_at(2, 1, 0, 1, 0, 0, -2).re;

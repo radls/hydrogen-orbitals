@@ -1,4 +1,4 @@
-# Hydrogen orbitals v0.2.4 (API reports 0.3.1-api)
+# Hydrogen orbitals v0.3.0 (API reports 0.4.0-api)
 # WASM: source /home/box/.local/emsdk/emsdk_env.sh
 # Native API: user-space g++ (~/.local/bin/g++) — no emscripten.
 EMCC ?= emcc
@@ -8,7 +8,7 @@ else
   CXX ?= g++
 endif
 
-EXPORTS = ["_malloc","_free","_hydro_energy","_hydro_energy_ev","_hydro_rmax","_hydro_last_absmax","_hydro_psi_re","_hydro_psi_im","_hydro_cloud","_hydro_shell","_hydro_slice","_h2_overlap","_h2_rmax","_h2_req","_h2_rfar","_h2_psi_re","_h2_psi2","_h2_cloud","_h2_shell","_h2_slice"]
+EXPORTS = ["_malloc","_free","_hydro_zeff","_hydro_energy","_hydro_energy_ev","_hydro_rmax","_hydro_expect_r","_hydro_last_absmax","_hydro_psi_re","_hydro_psi_im","_hydro_cloud","_hydro_shell","_hydro_slice","_h2_overlap","_h2_rmax","_h2_req","_h2_rfar","_h2_psi_re","_h2_psi2","_h2_cloud","_h2_shell","_h2_slice"]
 
 EMFLAGS = -O3 -std=c++17 -ffast-math \
 	-s WASM=1 \

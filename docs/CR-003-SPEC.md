@@ -1,4 +1,4 @@
-> **Historical spec (CR-003).** Implemented. Current web UI **v0.2.4**, API **0.3.1-api**.
+> **Historical spec (CR-003).** Implemented. Current web UI **v0.3.0**, API **0.4.0-api**.
 > Live contract: `docs/AI_API.md`. Do not treat this file as the current endpoint list.
 
 # CR-003 — AI API v0

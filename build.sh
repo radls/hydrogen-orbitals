@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hydrogen orbitals v0.2.0 — build the WASM module with emcc -O3.
+# Hydrogenic orbitals v0.3.0 — build the WASM module with emcc -O3.
 set -euo pipefail
 
 if ! command -v emcc >/dev/null 2>&1; then

@@ -3,13 +3,19 @@
 Local JSON HTTP API so agents can call the **C++ orbital core** without the
 browser. **No authentication.** The process binds **127.0.0.1 only**.
 
-The web UI is **v0.2.4**. This API reports **`0.3.1-api`**.
+The web UI is **v0.3.0**. This API reports **`0.4.0-api`**.
 
 Default origin (browser poller and curl): **`http://127.0.0.1:8787`**. Localhost
 only — there is no remote endpoint.
 
-Units are atomic units (a₀ = 1, Hartree). H₂ is the same LCAO illustration as
-the UI — **not** full CI / not the exact two-electron H₂ wavefunction.
+Units are atomic units (a₀ = 1, Hartree). Atomic orbitals for **Z = 1…8 (H–O)**
+and **n ≤ 3** are **hydrogenic with Slater-type Z_eff** — **not** exact
+multi-electron eigenfunctions. H₂ is the same LCAO illustration as the UI
+(H only, Z = 1) — **not** full CI / not the exact two-electron H₂ wavefunction.
+
+**Honesty bar:** `hydrogenic Z_eff approx — not exact multi-e`. Z = 1 is the
+exact H-atom solution. Z = 2…8 is a screened hydrogenic orbital for the
+**(n,ℓ) being shown**, not a Hartree–Fock or CI atom.
 
 ## Build / run
 
@@ -41,16 +47,18 @@ POST is only accepted on `/v0/ui/set` and `/v0/ui/ack` (compute routes stay GET)
 | Method | Path | JSON |
 |--------|------|------|
 | GET | `/health` | `{ok, version, name}` |
-| GET | `/v0/modes` | `{modes:["atom","h2"], descriptions:{…}}` |
+| GET | `/v0/modes` | `{modes:["atom","h2"], descriptions:{…}}` (atom text states Z_eff approx) |
 | GET | `/v0/orbitals` | `{orbitals:[{n,l,m,id,name}, …]}` UI grid |
-| GET | `/v0/energy?n=` | `{n, hartree, eV}` |
-| GET | `/v0/rmax?n=&l=` | `{n, l, rmax_a0}` |
-| GET | `/v0/expect_r?n=&l=` | `{n, l, expect_r_a0}` ⟨r⟩ = [3n² − ℓ(ℓ+1)] / 2 |
-| GET | `/v0/psi?n=&l=&m=&real=1&x=&y=&z=` | `{re, im}` (`im` is 0 if `real=1`) |
-| GET | `/v0/density?n=&l=&m=&real=1&square=1&x=&y=&z=` | `{value}` \|ψ\|² or \|ψ\| |
-| GET | `/v0/cloud?n=&l=&m=&real=1&square=1&npoints=500&seed=` | `{count, npoints_requested, points:[[x,y,z,aux],…]}` max 2000 pts |
-| GET | `/v0/slice?n=&l=&m=&real=1&square=1&plane=1&width=64&height=64` | `{width,height,absmax,values:[…]}` row-major; width/height capped at 128 |
-| GET | `/v0/shell?n=&l=&m=&real=1&square=1&grid=32&iso=0.08&max_points=500` | isosurface, same `points` shape as cloud; cap 2000. Alias: `/v0/isosurface` |
+| GET | `/v0/elements` | `{elements:[{Z, symbol, name}, …], note}` Z = 1…8 (H–O) |
+| GET | `/v0/zeff?Z=&n=&l=` | `{Z, n, l, Z_eff, element, note}` |
+| GET | `/v0/energy?n=&Z=` | `{n, l, Z, element, Z_eff, hartree, eV, note}` optional `l=` (default 0), `element=` |
+| GET | `/v0/rmax?n=&l=&Z=` | `{n, l, Z, element, Z_eff, rmax_a0, note}` |
+| GET | `/v0/expect_r?n=&l=&Z=` | `{n, l, Z, element, Z_eff, expect_r_a0, note}` ⟨r⟩ = [3n² − ℓ(ℓ+1)] / (2 Z_eff) |
+| GET | `/v0/psi?n=&l=&m=&real=1&x=&y=&z=&Z=` | `{re, im, Z, element, Z_eff, note}` (`im` is 0 if `real=1`) |
+| GET | `/v0/density?n=&l=&m=&real=1&square=1&x=&y=&z=&Z=` | `{value, Z, element, Z_eff, note}` \|ψ\|² or \|ψ\| |
+| GET | `/v0/cloud?n=&l=&m=&real=1&square=1&npoints=500&seed=&Z=` | `{count, npoints_requested, points:[[x,y,z,aux],…], Z, …}` max 2000 pts |
+| GET | `/v0/slice?n=&l=&m=&real=1&square=1&plane=1&width=64&height=64&Z=` | `{width,height,absmax,values:[…], Z, …}` row-major; width/height capped at 128 |
+| GET | `/v0/shell?n=&l=&m=&real=1&square=1&grid=32&iso=0.08&max_points=500&Z=` | isosurface, same `points` shape as cloud; cap 2000. Alias: `/v0/isosurface` |
 | GET | `/v0/h2/constants` | `{R_eq, R_far}` |
 | GET | `/v0/h2/overlap?R=` | `{R, S}` |
 | GET | `/v0/h2/psi2?R=&bonding=1&x=&y=&z=` | `{psi2}` |
@@ -65,8 +73,10 @@ POST is only accepted on `/v0/ui/set` and `/v0/ui/ack` (compute routes stay GET)
 
 | Param | Default | Notes |
 |-------|---------|--------|
-| `n` | required where used | integer 1..8 (`valid_nlm`; UI only uses n≤3) |
-| `l`,`m` | required where used | `0 ≤ l < n`, `−l ≤ m ≤ l` |
+| `Z` | `1` | integer 1..8 (H…O). Atomic endpoints only. Invalid → 400 |
+| `element` | — | symbol or name (`C`, `carbon`). If both `Z` and `element` are set they must agree |
+| `n` | required where used | integer 1..8 (`valid_nlm`; UI and Z_eff table use n≤3) |
+| `l`,`m` | required where used | `0 ≤ l < n`, `−l ≤ m ≤ l`. `/v0/energy` defaults `l=0` |
 | `real` | `1` | `0` or `1`. Chemistry real combinations vs complex Y_ℓm |
 | `square` | `1` | `1` → \|ψ\|², `0` → \|ψ\| |
 | `x`,`y`,`z` | required for ψ / density | finite Bohr radii |
@@ -86,6 +96,32 @@ complex atomic → `atan2(im, re)` phase. H₂ `nuclei` are A, B on z at `±R/2`
 
 Named orbitals in `/v0/orbitals` match `ORBITALS` in `app.js` (1s … 3d_xy).
 
+## Z_eff table (Slater-type screening)
+
+Fixed table in `src/wavefunction.hpp` (`hydro::kZeffTable` / `zeff_for`).
+**No per-frame invention.** Hydrogenic evaluation uses ρ = 2 Z_eff r / n
+and a Z_eff^{3/2} radial factor; E = −Z_eff² / (2 n²) Hartree;
+⟨r⟩ = [3n² − ℓ(ℓ+1)] / (2 Z_eff) a₀; rmax scales as 1/Z_eff.
+
+Z_eff = max(Z − σ, 1.0) for one electron in the shown (n,ℓ); other electrons
+in the ground configuration of Z. Floor 1.0 is the fully screened Rydberg
+limit of a neutral atom (empty n=3 of H–O). Hydrogen is exact (all 1.00).
+
+| Z | 1s | 2s | 2p | 3s | 3p | 3d |
+|---|----|----|----|----|----|-----|
+| 1 H | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 2 He | 1.70 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 3 Li | 2.70 | 1.30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 4 Be | 3.70 | 1.95 | 1.60 | 1.00 | 1.00 | 1.00 |
+| 5 B | 4.70 | 2.60 | 2.60 | 1.00 | 1.00 | 1.00 |
+| 6 C | 5.70 | 3.25 | 3.25 | 1.00 | 1.00 | 1.00 |
+| 7 N | 6.70 | 3.90 | 3.90 | 1.00 | 1.00 | 1.00 |
+| 8 O | 7.70 | 4.55 | 4.55 | 1.00 | 1.00 | 1.00 |
+
+Occupied-subshell values match the usual textbook Slater table
+(He 1s 1.70, Li 2s 1.30, C 2s/2p 3.25, O 2s/2p 4.55). Empty n=3 is the
+Rydberg floor. This is **not** an exact multi-electron atom.
+
 Slice `values` are row-major floats (`values[j * width + i]`), same signed
 weight as the WASM `_hydro_slice` / `_h2_slice` fill. `absmax` is
 `max |values|` (and equals `hydro_last_absmax()` after the call).
@@ -95,10 +131,10 @@ weight as the WASM `_hydro_slice` / `_h2_slice` fill. `absmax` is
 `ho-api` holds a **desired UI state**. The browser (when the page is served
 from localhost) polls `GET /v0/ui/state` every ~250 ms and, when `rev` is
 newer than the last applied revision, copies the desired fields onto the live
-visualizer (mode, n/ℓ/m/real, H₂ bonding + R, vis, square, npoints, iso) and
+visualizer (mode, Z/element, n/ℓ/m/real, H₂ bonding + R, vis, square, npoints, iso) and
 calls `resetCamera()` if `reset_camera` is true. It then `POST /v0/ui/ack`
 with that `rev`. If the API is down, polling fails quietly (chip **API drive:
-off**); there is no console-spam loop.
+off**); there is no console-spam loop. H₂ mode forces **Z = 1** (H-only LCAO).
 
 Default origin used by `app.js` (constant, not configurable in v0):
 
@@ -113,6 +149,7 @@ http://127.0.0.1:8787
   "rev": 3,
   "desired": {
     "mode": "atom",
+    "Z": 1, "element": "H", "Z_eff": 1,
     "n": 2, "l": 1, "m": 0, "real": 1,
     "bonding": 1, "R": 7.5, "h2t": 0,
     "vis": "cloud", "square": 1,
@@ -124,9 +161,12 @@ http://127.0.0.1:8787
 ```
 
 `rev` is a monotonic integer, bumped on every `/v0/ui/set` that includes at
-least one recognized field. Partial updates are OK. `reset_camera` is
-**one-shot**: the browser applies it, then clears the flag via `/v0/ui/ack`,
-or the next poll after it has been served auto-clears it (no extra rev bump).
+least one recognized field. Partial updates are OK. `Z` (1…8) or `element`
+(symbol or name) select the atom; `Z_eff` in the snapshot is computed from
+the current `(Z, n, ℓ)` table (read-only). Setting `mode=h2` forces `Z=1`.
+`reset_camera` is **one-shot**: the browser applies it, then clears the flag
+via `/v0/ui/ack`, or the next poll after it has been served auto-clears it
+(no extra rev bump).
 
 `POST /v0/ui/set` accepts a JSON object body. `GET /v0/ui/set?...` is the
 query equivalent (easy curl). JSON `true`/`false` and `0`/`1` both work for
@@ -139,17 +179,26 @@ cap). Both set and ack return the same JSON as `/v0/ui/state`.
 
 ```bash
 curl -s http://127.0.0.1:8787/health
-# {"ok":true,"version":"0.3.1-api","name":"hydrogen-orbitals"}
+# {"ok":true,"version":"0.4.0-api","name":"hydrogen-orbitals"}
 
 curl -s http://127.0.0.1:8787/v0/modes
 curl -s http://127.0.0.1:8787/v0/orbitals
+curl -s http://127.0.0.1:8787/v0/elements
 
-curl -s 'http://127.0.0.1:8787/v0/energy?n=1'
-# {"n":1,"hartree":-0.5,"eV":-13.605693123}
+curl -s 'http://127.0.0.1:8787/v0/zeff?Z=6&n=2&l=1'
+# {"Z":6,"n":2,"l":1,"Z_eff":3.25,"element":"C","note":"Slater-type screening / hydrogenic Z_eff approximation — not exact multi-e"}
+
+curl -s 'http://127.0.0.1:8787/v0/energy?n=1&Z=1'
+# hartree = -0.5   (exact H 1s)
+curl -s 'http://127.0.0.1:8787/v0/energy?n=1&Z=2'
+# hartree = -Z_eff^2/2 = -1.445   (He 1s, Z_eff = 1.70)
+curl -s 'http://127.0.0.1:8787/v0/energy?n=1&element=He'
 
 curl -s 'http://127.0.0.1:8787/v0/rmax?n=2&l=1'
 curl -s 'http://127.0.0.1:8787/v0/expect_r?n=2&l=1'
-# {"n":2,"l":1,"expect_r_a0":5}
+# {"n":2,"l":1,…,"expect_r_a0":5}   (Z=1)
+curl -s 'http://127.0.0.1:8787/v0/expect_r?n=2&l=1&Z=6'
+# ⟨r⟩ = 5 / 3.25
 
 curl -s 'http://127.0.0.1:8787/v0/psi?n=1&l=0&m=0&real=1&x=0&y=0&z=0'
 # {"re":0.564189583548,"im":0}     # 1/√π
@@ -173,6 +222,7 @@ curl -s 'http://127.0.0.1:8787/v0/h2/shell?R=1.4&bonding=1&grid=24&max_points=32
 
 # UI drive — GET query (easy curl) and POST JSON
 curl -s -X POST http://127.0.0.1:8787/v0/ui/set -d '{"mode":"atom","n":2,"l":1,"m":0,"real":1,"vis":"cloud"}'
+curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=atom&Z=8&n=2&l=1&m=0'
 curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=h2&bonding=1&R=1.4&reset_camera=1'
 curl -s http://127.0.0.1:8787/v0/ui/state
 
@@ -186,21 +236,25 @@ Pretty-print: pipe through `python3 -m json.tool`.
 ## WASM `cwrap` (in-browser agents)
 
 The page loads `hydrogen.js` / `hydrogen.wasm` via `HydrogenModule()`. After
-`await HydrogenModule({ locateFile: p => p + '?v=0.2.4' })`, exports are on the
+`await HydrogenModule({ locateFile: p => p + '?v=0.3.0' })`, exports are on the
 module both as **`Module._name`** (what `app.js` uses) and via **`Module.cwrap`**.
 `cwrap` takes the name **without** the leading underscore.
 
+Atomic WASM exports take **`Z` (1…8)** after the quantum numbers. H₂ stays Z = 1.
+
 | `cwrap` name | C signature | Notes |
 |--------------|-------------|--------|
-| `hydro_energy` | `double(int n)` | Hartree, E = −1/(2n²) |
-| `hydro_energy_ev` | `double(int n)` | eV |
-| `hydro_rmax` | `double(int n, int l)` | view box, a₀ |
+| `hydro_zeff` | `double(int Z, int n, int l)` | Slater-type Z_eff table |
+| `hydro_energy` | `double(int n, int l, int Z)` | Hartree, E = −Z_eff²/(2n²) |
+| `hydro_energy_ev` | `double(int n, int l, int Z)` | eV |
+| `hydro_rmax` | `double(int n, int l, int Z)` | view box, a₀; scales as 1/Z_eff |
+| `hydro_expect_r` | `double(int n, int l, int Z)` | ⟨r⟩ a₀ |
 | `hydro_last_absmax` | `float(void)` | last slice/shell abs max |
-| `hydro_psi_re` | `double(n,l,m,real,x,y,z)` | |
-| `hydro_psi_im` | `double(n,l,m,real,x,y,z)` | 0 for real orbitals |
-| `hydro_cloud` | `int(n,l,m,real,square,npoints,seed, float* xyz, float* aux)` | fill count |
-| `hydro_shell` | `int(n,l,m,real,square,grid,iso_frac,max_points, xyz, aux)` | isosurface |
-| `hydro_slice` | `void(n,l,m,real,square,plane,width,height, float* out)` | plane 0=xy,1=xz,2=yz |
+| `hydro_psi_re` | `double(n,l,m,real,Z,x,y,z)` | |
+| `hydro_psi_im` | `double(n,l,m,real,Z,x,y,z)` | 0 for real orbitals |
+| `hydro_cloud` | `int(n,l,m,real,square,Z,npoints,seed, float* xyz, float* aux)` | fill count |
+| `hydro_shell` | `int(n,l,m,real,square,Z,grid,iso_frac,max_points, xyz, aux)` | isosurface |
+| `hydro_slice` | `void(n,l,m,real,square,Z,plane,width,height, float* out)` | plane 0=xy,1=xz,2=yz |
 | `h2_overlap` | `double(double R)` | S(R) = e^{−R}(1+R+R²/3) |
 | `h2_rmax` | `double(double R)` | |
 | `h2_req` | `double(void)` | 1.40 a₀ |
@@ -216,12 +270,12 @@ Example (browser console, after the app has loaded WASM):
 
 ```js
 const M = /* the HydrogenModule instance */;
-const energy = M.cwrap('hydro_energy', 'number', ['number']);
-energy(1);  // -0.5
+const energy = M.cwrap('hydro_energy', 'number', ['number','number','number']);
+energy(1, 0, 1);  // -0.5   (n, l, Z)
 
 const psi_re = M.cwrap('hydro_psi_re', 'number',
-  ['number','number','number','number','number','number','number']);
-psi_re(1, 0, 0, 1, 0, 0, 0);  // 1/√π ≈ 0.56419
+  ['number','number','number','number','number','number','number','number']);
+psi_re(1, 0, 0, 1, 1, 0, 0, 0);  // 1/√π ≈ 0.56419  (n,l,m,real,Z,x,y,z)
 ```
 
 Point-cloud buffers (same layout as the HTTP `points` arrays):
@@ -230,7 +284,7 @@ Point-cloud buffers (same layout as the HTTP `points` arrays):
 const n = 500;
 const xyzPtr = M._malloc(n * 3 * 4);
 const auxPtr = M._malloc(n * 4);
-const filled = M._hydro_cloud(2, 1, 0, 1, 1, n, 1, xyzPtr, auxPtr);
+const filled = M._hydro_cloud(2, 1, 0, 1, 1, 1, n, 1, xyzPtr, auxPtr);
 const xyz = new Float32Array(M.HEAPF32.buffer, xyzPtr, filled * 3);
 const aux = new Float32Array(M.HEAPF32.buffer, auxPtr, filled);
 // …copy out, then:

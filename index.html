@@ -3,23 +3,23 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Hydrogen orbitals · H₂ bond · Richard</title>
+  <title>Orbitals · H–O · H₂ bond · Richard</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml"/>
   <link rel="icon" href="favicon.ico" sizes="any"/>
   <link rel="shortcut icon" href="favicon.ico"/>
-  <link rel="stylesheet" href="style.css?v=0.2.4"/>
+  <link rel="stylesheet" href="style.css?v=0.3.0"/>
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <h1>Hydrogen orbitals</h1>
+      <h1>Hydrogenic orbitals</h1>
       <p class="tagline" id="tagline">
         Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span>
         of the electron — not Bohr planetary orbits.
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.2.4</span>
+      <span class="ver">v0.3.0</span>
       <span class="who">Richard · personal</span>
       <span class="api-drive" id="api-drive" hidden>API drive: off</span>
     </div>
@@ -34,6 +34,14 @@
       </div>
 
       <div id="atom-panel">
+        <h2>Element</h2>
+        <div id="element-grid" class="element-grid"></div>
+        <p class="disclaimer honesty" id="element-honesty">
+          <strong>hydrogenic Z_eff approx — not exact multi-e.</strong>
+          Slater-type screening. Z=1 is exact H; Z=2…8 is not an exact
+          multi-electron Schrödinger eigenfunction.
+        </p>
+
         <h2>Orbital</h2>
         <div id="orbital-grid" class="orbital-grid"></div>
 
@@ -110,8 +118,9 @@
       </label>
 
       <p class="foot-note" id="foot-note">
-        Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals
-        is the sign of ψ; point placement is the probability density.
+        Sampled from the hydrogenic |ψ|² (or |ψ|) with Slater-type Z_eff.
+        Colour on real orbitals is the sign of ψ; point placement is the
+        probability density. Not exact multi-e for Z&gt;1.
       </p>
       <p class="panel-scroll-hint" id="panel-scroll-hint">more controls ↓</p>
     </aside>
@@ -122,6 +131,7 @@
       <div class="hud">
         <div id="hud-name" class="hud-name">—</div>
         <div id="hud-en" class="hud-en"></div>
+        <div id="hud-approx" class="hud-approx"></div>
         <div class="hud-legend" id="hud-legend">
           <span class="swatch pos"></span> copper ψ&gt;0
           <span class="swatch neg"></span> steel ψ&lt;0
@@ -148,22 +158,26 @@
 
       <div id="science-atom">
         <h2>Science</h2>
-        <p>
-          Stationary states of the hydrogen atom (one electron, Coulomb potential)
-          in atomic units. The wavefunction is
-          <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r) Y<sub>ℓm</sub>(θ,φ)</span>
-          with associated Laguerre radial functions and spherical harmonics.
+        <p class="disclaimer honesty" id="science-atom-honesty">
+          <strong>hydrogenic Z_eff approx — not exact multi-e.</strong>
+          Slater-type screening for the orbital being shown. Z=1 (hydrogen)
+          is the exact one-electron Coulomb problem. Z=2…8 is
+          <em>not</em> an exact multi-electron Schrödinger eigenfunction.
         </p>
-        <p>
-          Energy depends only on n:
-          <span class="math">E<sub>n</sub> = −½ n<sup>−2</sup></span> Hartree
-          <span class="math">= −13.6&nbsp;eV / n²</span>
-          so <span class="math">E<sub>n</sub> ∝ −1/n²</span>.
+        <p id="science-atom-lead">
+          Hydrogenic orbitals
+          <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r; Z_eff) Y<sub>ℓm</sub>(θ,φ)</span>
+          with associated Laguerre radial functions evaluated at
+          <span class="math">ρ = 2 Z_eff r / n</span>.
+        </p>
+        <p id="science-atom-energy">
+          Energy in this approximation:
+          <span class="math">E = −Z_eff² / (2 n²)</span> Hartree.
         </p>
         <p class="muted">
           This is not a planetary orbit. |ψ|² is the probability density of
-          finding the electron. Multi-electron atoms, packets, and spectra are
-          out of scope for v0.2.4.
+          finding the electron. Exact multi-electron atoms, packets, and
+          spectra are out of scope for v0.3.0.
         </p>
       </div>
 
@@ -197,10 +211,10 @@
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Closed-form hydrogenic orbitals · LCAO H₂ illustration · WASM compute · v0.2.4
+    Hydrogenic Z_eff orbitals (H–O, n≤3) · LCAO H₂ (H only) · WASM compute · v0.3.0
   </footer>
 
-  <script src="hydrogen.js?v=0.2.4"></script>
-  <script src="app.js?v=0.2.4"></script>
+  <script src="hydrogen.js?v=0.3.0"></script>
+  <script src="app.js?v=0.3.0"></script>
 </body>
 </html>
