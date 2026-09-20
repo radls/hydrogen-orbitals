@@ -2,6 +2,8 @@
 // Closed-form hydrogenic wavefunctions in atomic units (a0 = 1).
 // ψ_nlm = R_nl(r) Y_lm(θ, φ) with nuclear charge replaced by Z_eff
 // (Slater-type screening / hydrogenic Z_eff approximation).
+// CR-017: this is the legacy method=zeff path. Default visualization is
+// Hartree–Fock / STO-3G (src/hf.hpp) — not exact multi-e; no correlation.
 // For Z = 1 this is the exact H-atom solution. For Z = 2…8 (He–O) it is
 // NOT an exact multi-electron eigenfunction.
 // R_nl uses associated Laguerre L_{n-l-1}^{2l+1}; angular part is spherical harmonics.

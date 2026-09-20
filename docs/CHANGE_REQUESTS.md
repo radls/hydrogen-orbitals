@@ -8,7 +8,7 @@ Land Mac + box; no push unless asked.
 
 ## Product vision (long-term — document, not full build yet)
 
-1. Orbitals for **all elements** (beyond H) — CR-004: n≤3, Z=1…8 Z_eff (**Scientist ACCEPT**). CR-017: replace with HF.
+1. Orbitals for **all elements** (beyond H) — CR-004: n≤3, Z=1…8 Z_eff (**Scientist ACCEPT**). CR-017: HF/STO-3G default (smoke done; ACCEPT pending Scientist EUT).
 2. **Dynamic molecule building** UI + model (CR-005).
 3. **API for AI** to leverage the compute/visualizer (CR-003 v0 now; expand later).
 
@@ -29,6 +29,7 @@ Land Mac + box; no push unless asked.
 | CR-014 | 2026-09-20 | done | `34d534b` | Doc nit: CR-003-SPEC.md historical / refresh versions. |
 | CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
 | CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
+| CR-017 | 2026-09-20 | done (smoke) | box local | Hartree–Fock / STO-3G for H–O + H₂. ACCEPT pending Scientist EUT. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -171,12 +172,15 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 ## CR-017 — Hartree–Fock orbitals for H–O + H₂ HF
 
 - **Opened:** 2026-09-20 (Richard via Alpha)
-- **Status:** open / implementing
+- **Closed (smoke):** 2026-09-20
+- **Status:** done (smoke). **ACCEPT pending Scientist EUT.**
 - **Request:** Replace Slater Z_eff hydrogenic cartoons with real HF/SCF for visualization + API.
   - Atoms Z=1…8 (n≤3 UI window): RHF closed shells; UHF open shells (policy documented). Basis STO-3G (name in UI/API). Canonical HF MOs as |ψ|²/sign(ψ). Report ε_i and E_HF. Honesty: “Hartree–Fock / STO-3G — not exact multi-e; no correlation.”
   - H₂: HF BO R-scan; bonding/antibonding from HF MOs; not full CI — say so. Element H-only.
   - API/drive: method, basis, Z/element, MO index, ε_i, E_HF; UI↔API drive.
   - Out of scope: CI/CCSD, DFT, heavy Z, CR-005 molecule builder.
+- **Fix:** STO-3G SCF in `src/hf.cpp` (RHF He/Be; UHF Li,B,C,N,O; exact 1s for H). H₂ RHF. Default `method=hf`; `method=zeff` keeps CR-004 cartoons. App **0.4.0**; API **0.5.0-api**. Native tests: H −0.5, He E_HF ≈ −2.8078, Be 2s node, C 2p node, H₂ E(1.4) ≈ −1.117 below 2E(H).
+- **Verify (smoke, not Scientist EUT):** `./build.sh && make test && make api`; `/health` 0.5.0-api; `/v0/energy?method=hf&Z=2`; `/v0/ui/set?mode=atom&method=hf&Z=6&mo=3`.
 - **Accept bar:** Scientist theory spot-checks + live EUT + API drive.
-- **Land:** Mac; no push unless asked.
+- **Land:** box local (no push); Mac + box; no push unless asked.
 

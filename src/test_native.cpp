@@ -1,4 +1,5 @@
 #include "wavefunction.hpp"
+#include "hf.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -186,6 +187,122 @@ int main() {
     accu *= h * h * h;
     expect_near("σ_g ∫|ψ|² dV ~ 1", accg, 1.0, 0.05);
     expect_near("σ_u* ∫|ψ|² dV ~ 1", accu, 1.0, 0.05);
+  }
+
+  // ---- Hartree–Fock / STO-3G (CR-017) ----
+  // H: exact hydrogenic under method=hf (one-electron). STO-3G HF ~ −0.4666.
+  {
+    const hf::AtomHF& h = hf::atom(1);
+    expect_near("H HF E (exact 1e)", h.E, -0.5, 1e-12);
+    expect_near("H STO-3G E_HF ballpark", h.E_sto3g, -0.46658185, 5e-4);
+    expect_near("H 1s ψ(0)", hf::psi_mo(h, 0, 0, 0, 0), 1.0 / std::sqrt(pi), 1e-10);
+  }
+  {
+    const hf::AtomHF& he = hf::atom(2);
+    // Textbook He RHF/STO-3G ≈ −2.8078 Ha (this engine −2.807784).
+    expect_near("He HF/STO-3G E_HF", he.E, -2.807784, 0.05);
+    if (!he.converged) {
+      std::fprintf(stderr, "FAIL He SCF did not converge\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   He SCF converged (%d iters)\n", he.iters);
+    }
+    const double p0 = hf::psi_mo(he, 0, 0, 0, 0);
+    const double p1 = hf::psi_mo(he, 0, 0, 0, 1.0);
+    const double p2 = hf::psi_mo(he, 0, 0, 0, 2.0);
+    if (!(p0 * p1 > 0.0 && p1 * p2 > 0.0 && std::fabs(p0) > 1e-6)) {
+      std::fprintf(stderr, "FAIL He 1s should have no radial node (ψ(0)=%g ψ(1)=%g ψ(2)=%g)\n",
+                   p0, p1, p2);
+      ++g_fail;
+    } else {
+      std::printf("ok   He 1s no radial node\n");
+    }
+  }
+  {
+    const hf::AtomHF& be = hf::atom(4);
+    expect_near("Be HF/STO-3G E_HF", be.E, -14.35188, 0.05);
+    int mo2s = 1;
+    for (int i = 0; i < be.nmo; ++i) {
+      if (be.kind[static_cast<size_t>(i)] == hf::kMoKind2s) {
+        mo2s = i;
+        break;
+      }
+    }
+    const double p0 = hf::psi_mo(be, mo2s, 0, 0, 0);
+    double p_neg = 0.0;
+    bool node = false;
+    for (int k = 1; k <= 40; ++k) {
+      const double r = 0.15 * k;
+      const double pr = hf::psi_mo(be, mo2s, 0, 0, r);
+      if (p0 * pr < 0.0) {
+        node = true;
+        p_neg = pr;
+        break;
+      }
+    }
+    if (!node) {
+      std::fprintf(stderr, "FAIL Be 2s should have a radial node (ψ(0)=%g)\n", p0);
+      ++g_fail;
+    } else {
+      std::printf("ok   Be 2s radial node (ψ(0)=%.4g, far=%.4g)\n", p0, p_neg);
+    }
+  }
+  {
+    const hf::AtomHF& c = hf::atom(6);
+    expect_near("C UHF/STO-3G E_HF", c.E, -37.218, 0.15);
+    expect_near("C ⟨S²⟩ triplet", c.S2, 2.0, 0.05);
+    int mop = 2;
+    for (int i = 0; i < c.nmo; ++i) {
+      if (c.occ[static_cast<size_t>(i)] > 0.5 && c.kind[static_cast<size_t>(i)] >= hf::kMoKind2px) {
+        mop = i;
+        break;
+      }
+    }
+    const double pz = hf::psi_mo(c, mop, 0, 0, 1.0);
+    const double pzm = hf::psi_mo(c, mop, 0, 0, -1.0);
+    const double px = hf::psi_mo(c, mop, 1.0, 0, 0);
+    const double py = hf::psi_mo(c, mop, 0, 1.0, 0);
+    const bool odd_z = (pz * pzm < 0.0) && std::fabs(pz + pzm) < 1e-8 * (1.0 + std::fabs(pz));
+    const bool odd_x = (px * hf::psi_mo(c, mop, -1.0, 0, 0) < 0.0);
+    const bool odd_y = (py * hf::psi_mo(c, mop, 0, -1.0, 0) < 0.0);
+    if (!(odd_z || odd_x || odd_y)) {
+      std::fprintf(stderr, "FAIL C 2p should be odd (angular node); ψ(+z)=%g ψ(-z)=%g\n", pz, pzm);
+      ++g_fail;
+    } else {
+      std::printf("ok   C 2p angular node (mo %d %s)\n", mop, hf::mo_kind_name(c.kind[mop]));
+    }
+  }
+  {
+    const hf::H2HF& m = hf::h2(1.4);
+    const double twoH = 2.0 * hf::atom(1).E;  // 2 × (−0.5) = −1.0
+    if (!(m.E < twoH - 0.02)) {
+      std::fprintf(stderr, "FAIL H2 E_HF=%g should be below 2 E(H)=%g\n", m.E, twoH);
+      ++g_fail;
+    } else {
+      std::printf("ok   H2 E_HF=%.6f < 2 E(H)=%.2f\n", m.E, twoH);
+    }
+    expect_near("H2 HF/STO-3G E(R=1.4)", m.E, -1.1167, 0.05);
+    const double u0 = hf::psi_h2(m, 1, 0, 0, 0);
+    const double up = hf::psi_h2(m, 1, 0, 0, 0.4);
+    const double um = hf::psi_h2(m, 1, 0, 0, -0.4);
+    expect_near("H2 antibonding node at midpoint", u0, 0.0, 1e-8);
+    if (!(up * um < 0.0)) {
+      std::fprintf(stderr, "FAIL H2 σ_u* should be odd in z\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   H2 antibonding nodal midplane\n");
+    }
+    const double g0 = hf::psi_h2(m, 0, 0, 0, 0);
+    if (!(std::fabs(g0) > 1e-4)) {
+      std::fprintf(stderr, "FAIL H2 bonding should be nonzero at midpoint (%g)\n", g0);
+      ++g_fail;
+    } else {
+      std::printf("ok   H2 bonding density at midpoint (ψ=%.4g)\n", g0);
+    }
+    if (!m.converged) {
+      std::fprintf(stderr, "FAIL H2 SCF did not converge\n");
+      ++g_fail;
+    }
   }
 
   if (g_fail) {

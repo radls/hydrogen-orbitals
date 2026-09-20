@@ -1,9 +1,11 @@
-// Local JSON HTTP API for the hydrogenic / H₂ C++ core
-// (CR-003 / CR-009 / CR-010 / CR-011 / CR-004).
+// Local JSON HTTP API for the orbital C++ core
+// (CR-003 / CR-009 / CR-010 / CR-011 / CR-004 / CR-017).
 // Binds 127.0.0.1 only. No auth. Single-threaded (sampling uses process-global state).
-// Multi-electron Z=2…8 uses Slater-type Z_eff — not exact multi-e.
+// Default method=hf (Hartree–Fock / STO-3G). method=zeff is the legacy hydrogenic
+// Z_eff path. Honesty: "Hartree–Fock / STO-3G — not exact multi-e; no correlation."
 
 #include "wavefunction.hpp"
+#include "hf.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -39,11 +41,22 @@ int h2_shell(double R, int bonding, int square, int grid, float iso_frac,
              int max_points, float* out_xyz, float* out_aux);
 void h2_slice(double R, int bonding, int square, int plane, int width, int height,
               double extent, float* out);
+int hf_atom_cloud(int Z, int mo, int square, int npoints, unsigned int seed, float* out_xyz,
+                  float* out_aux);
+int hf_atom_shell(int Z, int mo, int square, int grid, float iso_frac, int max_points,
+                  float* out_xyz, float* out_aux);
+void hf_atom_slice(int Z, int mo, int square, int plane, int width, int height, float* out);
+int hf_h2_cloud(double R, int mo, int square, int npoints, unsigned int seed, float* out_xyz,
+                float* out_aux);
+int hf_h2_shell(double R, int mo, int square, int grid, float iso_frac, int max_points,
+                float* out_xyz, float* out_aux);
+void hf_h2_slice(double R, int mo, int square, int plane, int width, int height, double extent,
+                 float* out);
 }
 
 namespace {
 
-constexpr const char* kApiVersion = "0.4.0-api";
+constexpr const char* kApiVersion = "0.5.0-api";
 constexpr const char* kApiName = "hydrogen-orbitals";
 constexpr int kDefaultPort = 8787;
 constexpr int kCloudCap = 2000;
@@ -474,6 +487,43 @@ static void require_nl(int n, int l) {
   }
 }
 
+static std::string parse_method(const Query& q) {
+  const auto it = q.find("method");
+  if (it == q.end() || it->second.empty()) return "hf";
+  std::string m = it->second;
+  for (char& c : m) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (m == "hf" || m == "scf") return "hf";
+  if (m == "zeff" || m == "z_eff" || m == "hydrogenic" || m == "lcao") return "zeff";
+  throw HttpError{400, "invalid method (expected hf or zeff)"};
+}
+
+static std::string parse_basis(const Query& q) {
+  const auto it = q.find("basis");
+  if (it == q.end() || it->second.empty()) return "sto-3g";
+  std::string b = it->second;
+  for (char& c : b) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (b == "sto-3g" || b == "sto3g") return "sto-3g";
+  throw HttpError{400, "invalid basis (v0 is STO-3G only; 3-21G is future)"};
+}
+
+static int parse_mo_opt(const Query& q, int Z, int def_homo) {
+  const hf::AtomHF& a = hf::atom(Z);
+  int mo = def_homo ? hf::homo_index(a) : 0;
+  if (qhas(q, "mo")) mo = parse_int(q, "mo");
+  return hf::clamp_mo(a, mo);
+}
+
+static int parse_h2_mo(const Query& q) {
+  if (qhas(q, "mo")) {
+    int mo = parse_int(q, "mo");
+    if (mo < 0) mo = 0;
+    if (mo > 1) mo = 1;
+    return mo;
+  }
+  const int bonding = parse_flag_opt(q, "bonding", 1);
+  return bonding ? 0 : 1;
+}
+
 static int parse_Z(const Query& q) {
   const std::string* el = qget(q, "element");
   const bool have_z = qhas(q, "Z") && qget(q, "Z");
@@ -512,8 +562,47 @@ static void append_atom_meta(std::string& s, int Z, int n, int l) {
   s += json_escape(e ? e->symbol : "?");
   s += "\",\"Z_eff\":";
   append_num(s, zeff);
-  s += ",\"note\":\"";
+  s += ",\"method\":\"zeff\",\"note\":\"";
   s += json_escape(hydro::kZeffNote);
+  s += "\"";
+}
+
+static void append_hf_atom_meta(std::string& s, int Z, int mo) {
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  const hydro::Element* e = hydro::element_by_Z(Z);
+  s += "\"method\":\"hf\",\"basis\":\"STO-3G\",\"Z\":";
+  s += std::to_string(Z);
+  s += ",\"element\":\"";
+  s += json_escape(e ? e->symbol : "?");
+  s += "\",\"mo\":";
+  s += std::to_string(mo);
+  s += ",\"mo_name\":\"";
+  s += json_escape((mo < static_cast<int>(a.kind.size())) ? hf::mo_kind_name(a.kind[static_cast<size_t>(mo)])
+                                                         : "MO");
+  s += "\",\"eps\":";
+  append_num(s, a.eps[static_cast<size_t>(mo)]);
+  s += ",\"occ\":";
+  append_num(s, a.occ[static_cast<size_t>(mo)]);
+  s += ",\"E_HF\":";
+  append_num(s, a.E);
+  s += ",\"S2\":";
+  append_num(s, a.S2);
+  s += ",\"policy\":\"";
+  s += json_escape(hf::policy_for_Z(Z));
+  s += "\",\"uhf\":";
+  s += a.uhf ? "true" : "false";
+  s += ",\"nmo\":";
+  s += std::to_string(a.nmo);
+  s += ",\"n_alpha\":";
+  s += std::to_string(a.n_alpha);
+  s += ",\"n_beta\":";
+  s += std::to_string(a.n_beta);
+  s += ",\"converged\":";
+  s += a.converged ? "true" : "false";
+  s += ",\"note\":\"";
+  s += json_escape(a.exact_H ? "exact hydrogenic (one-electron); Hartree–Fock / STO-3G — not exact multi-e; no correlation."
+                            : hf::kHonesty);
   s += "\"";
 }
 
@@ -532,16 +621,47 @@ static std::string handle_health() {
   s += kApiVersion;
   s += "\",\"name\":\"";
   s += kApiName;
+  s += "\",\"method_default\":\"hf\",\"basis\":\"STO-3G\",\"honesty\":\"";
+  s += json_escape(hf::kHonesty);
   s += "\"}";
   return s;
 }
 
 static std::string handle_modes() {
-  return "{\"modes\":[\"atom\",\"h2\"],"
-         "\"descriptions\":{"
-         "\"atom\":\"Hydrogenic atomic orbitals as |ψ_nlm|² (or |ψ|) with Slater-type Z_eff for Z=1…8 (H–O), n≤3. hydrogenic Z_eff approx — not exact multi-e.\","
-         "\"h2\":\"H₂ LCAO-MO illustration (H only, Z=1): σ_g bonding / σ_u* antibonding from 1s AOs. Not full CI. Element picker forced H.\""
-         "}}";
+  std::string s = "{\"modes\":[\"atom\",\"h2\"],\"method_default\":\"hf\",\"basis\":\"STO-3G\",";
+  s += "\"honesty\":\"";
+  s += json_escape(hf::kHonesty);
+  s += "\",\"descriptions\":{";
+  s += "\"atom\":\"Default Hartree–Fock / STO-3G MOs for Z=1…8 (H–O). Closed shells RHF; open shells UHF (α MOs). H is exact hydrogenic (one-electron). method=zeff is the legacy Slater Z_eff hydrogenic cartoon. ";
+  s += json_escape(hf::kHonesty);
+  s += "\",\"h2\":\"Default H₂ RHF/STO-3G under Born–Oppenheimer (H only). Bonding/antibonding = occupied/virtual HF MOs. method=zeff keeps the LCAO 1s cartoon. ";
+  s += json_escape(hf::kHonestyH2Long);
+  s += "\"}}";
+  return s;
+}
+
+static std::string handle_hf_info() {
+  std::string s = "{\"method\":\"hf\",\"basis\":\"STO-3G\",\"basis_future\":\"3-21G\",";
+  s += "\"honesty\":\"";
+  s += json_escape(hf::kHonesty);
+  s += "\",\"Z_min\":1,\"Z_max\":8,\"policy\":{";
+  bool first = true;
+  for (const hydro::Element& e : hydro::kElements) {
+    if (!first) s += ',';
+    first = false;
+    s += "\"";
+    s += json_escape(e.symbol);
+    s += "\":\"";
+    s += json_escape(hf::policy_for_Z(e.Z));
+    s += "\"";
+  }
+  s += "},\"closed_shells\":\"RHF (Roothaan–Hall) for He, Be\",";
+  s += "\"open_shells\":\"UHF for Li, B, C, N, O; visualize α MOs; report E_HF and ⟨S²⟩\",";
+  s += "\"H\":\"exact hydrogenic 1s (one-electron); STO-3G HF E ≈ −0.4666 Ha vs exact −0.5\",";
+  s += "\"H2\":\"";
+  s += json_escape(hf::kHonestyH2Long);
+  s += "\"}";
+  return s;
 }
 
 static std::string handle_elements() {
@@ -613,9 +733,23 @@ static std::string handle_orbitals() {
 }
 
 static std::string handle_energy(const Query& q) {
+  const std::string method = parse_method(q);
+  const int Z = parse_Z(q);
+  if (method == "hf") {
+    parse_basis(q);
+    const hf::AtomHF& a = hf::atom(Z);
+    const int mo = parse_mo_opt(q, Z, 1);
+    std::string s = "{";
+    append_hf_atom_meta(s, Z, mo);
+    s += ",\"hartree\":";
+    append_num(s, a.E);
+    s += ",\"eV\":";
+    append_num(s, a.E * hydro::kHartreeEV);
+    s += "}";
+    return s;
+  }
   const int n = parse_int(q, "n");
   const int l = parse_int_opt(q, "l", 0);
-  const int Z = parse_Z(q);
   require_Z_nl(Z, n, l);
   const double zeff = hydro::zeff_for(Z, n, l);
   std::string s = "{\"n\":";
@@ -632,10 +766,53 @@ static std::string handle_energy(const Query& q) {
   return s;
 }
 
+static std::string handle_mos(const Query& q) {
+  const int Z = parse_Z(q);
+  const hf::AtomHF& a = hf::atom(Z);
+  const hydro::Element* e = hydro::element_by_Z(Z);
+  std::string s = "{\"Z\":";
+  s += std::to_string(Z);
+  s += ",\"element\":\"";
+  s += json_escape(e ? e->symbol : "?");
+  s += "\",\"method\":\"hf\",\"basis\":\"STO-3G\",\"E_HF\":";
+  append_num(s, a.E);
+  s += ",\"S2\":";
+  append_num(s, a.S2);
+  s += ",\"policy\":\"";
+  s += json_escape(hf::policy_for_Z(Z));
+  s += "\",\"mos\":[";
+  for (int i = 0; i < a.nmo; ++i) {
+    if (i) s += ',';
+    s += "{\"mo\":";
+    s += std::to_string(i);
+    s += ",\"name\":\"";
+    s += json_escape(hf::mo_kind_name(a.kind[static_cast<size_t>(i)]));
+    s += "\",\"eps\":";
+    append_num(s, a.eps[static_cast<size_t>(i)]);
+    s += ",\"occ\":";
+    append_num(s, a.occ[static_cast<size_t>(i)]);
+    s += "}";
+  }
+  s += "],\"note\":\"";
+  s += json_escape(hf::kHonesty);
+  s += "\"}";
+  return s;
+}
+
 static std::string handle_rmax(const Query& q) {
+  const std::string method = parse_method(q);
+  const int Z = parse_Z(q);
+  if (method == "hf") {
+    const int mo = parse_mo_opt(q, Z, 1);
+    std::string s = "{";
+    append_hf_atom_meta(s, Z, mo);
+    s += ",\"rmax_a0\":";
+    append_num(s, hf::rmax_mo(hf::atom(Z), mo));
+    s += "}";
+    return s;
+  }
   const int n = parse_int(q, "n");
   const int l = parse_int(q, "l");
-  const int Z = parse_Z(q);
   require_Z_nl(Z, n, l);
   const double zeff = hydro::zeff_for(Z, n, l);
   std::string s = "{\"n\":";
@@ -669,14 +846,25 @@ static std::string handle_expect_r(const Query& q) {
 }
 
 static std::string handle_psi(const Query& q) {
-  const int n = parse_int(q, "n");
-  const int l = parse_int(q, "l");
-  const int m = parse_int(q, "m");
+  const std::string method = parse_method(q);
   const int Z = parse_Z(q);
-  const int real_mode = parse_flag_opt(q, "real", 1);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
+  if (method == "hf") {
+    const int mo = parse_mo_opt(q, Z, 1);
+    const double re = hf::psi_mo(hf::atom(Z), mo, x, y, z);
+    std::string s = "{\"re\":";
+    append_num(s, re);
+    s += ",\"im\":0,";
+    append_hf_atom_meta(s, Z, mo);
+    s += "}";
+    return s;
+  }
+  const int n = parse_int(q, "n");
+  const int l = parse_int(q, "l");
+  const int m = parse_int(q, "m");
+  const int real_mode = parse_flag_opt(q, "real", 1);
   require_nlm(n, l, m);
   if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   const double zeff = hydro::zeff_for(Z, n, l);
@@ -692,15 +880,27 @@ static std::string handle_psi(const Query& q) {
 }
 
 static std::string handle_density(const Query& q) {
-  const int n = parse_int(q, "n");
-  const int l = parse_int(q, "l");
-  const int m = parse_int(q, "m");
+  const std::string method = parse_method(q);
   const int Z = parse_Z(q);
-  const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
+  if (method == "hf") {
+    const int mo = parse_mo_opt(q, Z, 1);
+    const double re = hf::psi_mo(hf::atom(Z), mo, x, y, z);
+    const double mag2 = re * re;
+    std::string s = "{\"value\":";
+    append_num(s, square ? mag2 : std::fabs(re));
+    s += ",";
+    append_hf_atom_meta(s, Z, mo);
+    s += "}";
+    return s;
+  }
+  const int n = parse_int(q, "n");
+  const int l = parse_int(q, "l");
+  const int m = parse_int(q, "m");
+  const int real_mode = parse_flag_opt(q, "real", 1);
   require_nlm(n, l, m);
   if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   const double zeff = hydro::zeff_for(Z, n, l);
@@ -740,19 +940,29 @@ static std::string points_json(int count, long long requested, const float* xyz,
 }
 
 static std::string handle_cloud(const Query& q) {
-  const int n = parse_int(q, "n");
-  const int l = parse_int(q, "l");
-  const int m = parse_int(q, "m");
+  const std::string method = parse_method(q);
   const int Z = parse_Z(q);
-  const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   long long requested = kDefaultNpoints;
   const int npoints = parse_npoints(q, &requested);
   const unsigned int seed = parse_seed_opt(q);
-  require_nlm(n, l, m);
-  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   std::vector<float> xyz(static_cast<size_t>(npoints) * 3);
   std::vector<float> aux(static_cast<size_t>(npoints));
+  if (method == "hf") {
+    const int mo = parse_mo_opt(q, Z, 1);
+    const int count = hf_atom_cloud(Z, mo, square, npoints, seed, xyz.data(), aux.data());
+    std::string s = points_json(count, requested, xyz.data(), aux.data());
+    s += ",";
+    append_hf_atom_meta(s, Z, mo);
+    s += "}";
+    return s;
+  }
+  const int n = parse_int(q, "n");
+  const int l = parse_int(q, "l");
+  const int m = parse_int(q, "m");
+  const int real_mode = parse_flag_opt(q, "real", 1);
+  require_nlm(n, l, m);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   const int count =
       hydro_cloud(n, l, m, real_mode, square, Z, npoints, seed, xyz.data(), aux.data());
   std::string s = points_json(count, requested, xyz.data(), aux.data());
@@ -781,15 +991,57 @@ static std::string handle_h2_overlap(const Query& q) {
   return s;
 }
 
+static std::string handle_h2_energy(const Query& q) {
+  const double R = require_R(q, false);
+  const std::string method = parse_method(q);
+  std::string s = "{\"R\":";
+  append_num(s, R);
+  s += ",\"method\":\"";
+  s += json_escape(method);
+  if (method == "hf") {
+    parse_basis(q);
+    const hf::H2HF& m = hf::h2(R);
+    s += "\",\"basis\":\"STO-3G\",\"E_HF\":";
+    append_num(s, m.E);
+    s += ",\"hartree\":";
+    append_num(s, m.E);
+    s += ",\"eps_bonding\":";
+    append_num(s, m.eps[0]);
+    s += ",\"eps_antibonding\":";
+    append_num(s, m.eps[1]);
+    s += ",\"converged\":";
+    s += m.converged ? "true" : "false";
+    s += ",\"note\":\"";
+    s += json_escape(hf::kHonestyH2Long);
+    s += "\"}";
+    return s;
+  }
+  s += "\",\"note\":\"LCAO illustration — no HF total energy; use method=hf\"}";
+  return s;
+}
+
 static std::string handle_h2_psi2(const Query& q) {
   const double R = require_R(q, false);
   const int bonding = parse_flag_opt(q, "bonding", 1);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
+  const std::string method = parse_method(q);
+  double psi2 = 0.0;
+  if (method == "hf") {
+    const int mo = parse_h2_mo(q);
+    const double p = hf::psi_h2(hf::h2(R), mo, x, y, z);
+    psi2 = p * p;
+  } else {
+    psi2 = hydro::h2_psi2_at(R, bonding, x, y, z);
+  }
   std::string s = "{\"psi2\":";
-  append_num(s, hydro::h2_psi2_at(R, bonding, x, y, z));
-  s += "}";
+  append_num(s, psi2);
+  s += ",\"method\":\"";
+  s += json_escape(method);
+  s += "\",\"note\":\"";
+  s += json_escape(method == "hf" ? hf::kHonestyH2 : "LCAO illustration — not full CI");
+  s += "\"}";
   return s;
 }
 
@@ -802,10 +1054,18 @@ static std::string handle_h2_cloud(const Query& q) {
   const unsigned int seed = parse_seed_opt(q);
   std::vector<float> xyz(static_cast<size_t>(npoints) * 3);
   std::vector<float> aux(static_cast<size_t>(npoints));
-  const int count =
-      h2_cloud(R, bonding, square, npoints, seed, xyz.data(), aux.data());
+  const std::string method = parse_method(q);
+  int count = 0;
+  if (method == "hf") {
+    const int mo = parse_h2_mo(q);
+    count = hf_h2_cloud(R, mo, square, npoints, seed, xyz.data(), aux.data());
+  } else {
+    count = h2_cloud(R, bonding, square, npoints, seed, xyz.data(), aux.data());
+  }
   std::string s = points_json(count, requested, xyz.data(), aux.data());
-  s += ",\"nuclei\":[[0,0,";
+  s += ",\"method\":\"";
+  s += json_escape(method);
+  s += "\",\"nuclei\":[[0,0,";
   append_num(s, -0.5 * R);
   s += "],[0,0,";
   append_num(s, 0.5 * R);
@@ -881,18 +1141,29 @@ static std::string slice_json(int width, int height, float absmax, const float* 
 }
 
 static std::string handle_slice(const Query& q) {
-  const int n = parse_int(q, "n");
-  const int l = parse_int(q, "l");
-  const int m = parse_int(q, "m");
+  const std::string method = parse_method(q);
   const int Z = parse_Z(q);
-  const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   const int plane = parse_plane(q);
   const int width = parse_dim(q, "width", 64);
   const int height = parse_dim(q, "height", 64);
+  std::vector<float> values(static_cast<size_t>(width) * static_cast<size_t>(height));
+  if (method == "hf") {
+    const int mo = parse_mo_opt(q, Z, 1);
+    hf_atom_slice(Z, mo, square, plane, width, height, values.data());
+    std::string s = slice_json(width, height, hydro_last_absmax(), values.data());
+    s.pop_back();
+    s += ",";
+    append_hf_atom_meta(s, Z, mo);
+    s += "}";
+    return s;
+  }
+  const int n = parse_int(q, "n");
+  const int l = parse_int(q, "l");
+  const int m = parse_int(q, "m");
+  const int real_mode = parse_flag_opt(q, "real", 1);
   require_nlm(n, l, m);
   if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
-  std::vector<float> values(static_cast<size_t>(width) * static_cast<size_t>(height));
   hydro_slice(n, l, m, real_mode, square, Z, plane, width, height, values.data());
   std::string s = slice_json(width, height, hydro_last_absmax(), values.data());
   s.pop_back();  // drop closing }
@@ -903,20 +1174,31 @@ static std::string handle_slice(const Query& q) {
 }
 
 static std::string handle_shell(const Query& q) {
-  const int n = parse_int(q, "n");
-  const int l = parse_int(q, "l");
-  const int m = parse_int(q, "m");
+  const std::string method = parse_method(q);
   const int Z = parse_Z(q);
-  const int real_mode = parse_flag_opt(q, "real", 1);
   const int square = parse_flag_opt(q, "square", 1);
   const int grid = parse_grid(q);
   const float iso = parse_iso_frac(q);
   long long requested = kDefaultNpoints;
   const int max_points = parse_max_points(q, &requested);
-  require_nlm(n, l, m);
-  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   std::vector<float> xyz(static_cast<size_t>(max_points) * 3);
   std::vector<float> aux(static_cast<size_t>(max_points));
+  if (method == "hf") {
+    const int mo = parse_mo_opt(q, Z, 1);
+    const int count =
+        hf_atom_shell(Z, mo, square, grid, iso, max_points, xyz.data(), aux.data());
+    std::string s = points_json(count, requested, xyz.data(), aux.data());
+    s += ",";
+    append_hf_atom_meta(s, Z, mo);
+    s += "}";
+    return s;
+  }
+  const int n = parse_int(q, "n");
+  const int l = parse_int(q, "l");
+  const int m = parse_int(q, "m");
+  const int real_mode = parse_flag_opt(q, "real", 1);
+  require_nlm(n, l, m);
+  if (!hydro::valid_Z(Z)) throw HttpError{400, "invalid Z (expected integer 1..8)"};
   const int count = hydro_shell(n, l, m, real_mode, square, Z, grid, iso, max_points,
                                 xyz.data(), aux.data());
   std::string s = points_json(count, requested, xyz.data(), aux.data());
@@ -934,9 +1216,16 @@ static std::string handle_h2_slice(const Query& q) {
   const int width = parse_dim(q, "width", 64);
   const int height = parse_dim(q, "height", 64);
   double extent = parse_double_opt(q, "extent", 0.0);
-  if (!(extent > 0.0) || !std::isfinite(extent)) extent = hydro::h2_rmax_for(R);
+  const std::string method = parse_method(q);
+  if (!(extent > 0.0) || !std::isfinite(extent)) {
+    extent = (method == "hf") ? hf::rmax_h2(hf::h2(R)) : hydro::h2_rmax_for(R);
+  }
   std::vector<float> values(static_cast<size_t>(width) * static_cast<size_t>(height));
-  h2_slice(R, bonding, square, plane, width, height, extent, values.data());
+  if (method == "hf") {
+    hf_h2_slice(R, parse_h2_mo(q), square, plane, width, height, extent, values.data());
+  } else {
+    h2_slice(R, bonding, square, plane, width, height, extent, values.data());
+  }
   return slice_json(width, height, hydro_last_absmax(), values.data());
 }
 
@@ -950,10 +1239,18 @@ static std::string handle_h2_shell(const Query& q) {
   const int max_points = parse_max_points(q, &requested);
   std::vector<float> xyz(static_cast<size_t>(max_points) * 3);
   std::vector<float> aux(static_cast<size_t>(max_points));
-  const int count =
-      h2_shell(R, bonding, square, grid, iso, max_points, xyz.data(), aux.data());
+  const std::string method = parse_method(q);
+  int count = 0;
+  if (method == "hf") {
+    count = hf_h2_shell(R, parse_h2_mo(q), square, grid, iso, max_points, xyz.data(),
+                        aux.data());
+  } else {
+    count = h2_shell(R, bonding, square, grid, iso, max_points, xyz.data(), aux.data());
+  }
   std::string s = points_json(count, requested, xyz.data(), aux.data());
-  s += ",\"nuclei\":[[0,0,";
+  s += ",\"method\":\"";
+  s += json_escape(method);
+  s += "\",\"nuclei\":[[0,0,";
   append_num(s, -0.5 * R);
   s += "],[0,0,";
   append_num(s, 0.5 * R);
@@ -963,10 +1260,13 @@ static std::string handle_h2_shell(const Query& q) {
 
 struct UiState {
   std::string mode = "atom";
+  std::string method = "hf";
+  std::string basis = "sto-3g";
   int Z = 1;
   int n = 2;
   int l = 1;
   int m = 0;
+  int mo = 0;
   int real = 1;
   int bonding = 1;
   double R = hydro::kH2Rfar;
@@ -986,8 +1286,14 @@ static bool g_reset_camera_served = false;
 static void append_ui_fields(std::string& s, const UiState& u) {
   const hydro::Element* e = hydro::element_by_Z(u.Z);
   const double zeff = hydro::zeff_for(u.Z, u.n, u.l);
+  const hf::AtomHF& a = hf::atom(u.Z);
+  const int mo = hf::clamp_mo(a, u.mo);
   s += "\"mode\":\"";
   s += json_escape(u.mode);
+  s += "\",\"method\":\"";
+  s += json_escape(u.method);
+  s += "\",\"basis\":\"";
+  s += json_escape(u.basis);
   s += "\",\"Z\":";
   s += std::to_string(u.Z);
   s += ",\"element\":\"";
@@ -1000,6 +1306,12 @@ static void append_ui_fields(std::string& s, const UiState& u) {
   s += std::to_string(u.l);
   s += ",\"m\":";
   s += std::to_string(u.m);
+  s += ",\"mo\":";
+  s += std::to_string(mo);
+  s += ",\"E_HF\":";
+  append_num(s, a.E);
+  s += ",\"eps\":";
+  append_num(s, a.eps[static_cast<size_t>(mo)]);
   s += ",\"real\":";
   s += std::to_string(u.real);
   s += ",\"bonding\":";
@@ -1060,8 +1372,20 @@ static std::string handle_ui_set(const Query& q) {
     next.mode = *v;
     any = true;
   }
+  if (qhas(q, "method")) {
+    next.method = parse_method(q);
+    any = true;
+  }
+  if (qhas(q, "basis")) {
+    next.basis = parse_basis(q);
+    any = true;
+  }
   if (qhas(q, "Z") || qget(q, "element")) {
     next.Z = parse_Z(q);
+    any = true;
+  }
+  if (qhas(q, "mo")) {
+    next.mo = parse_int(q, "mo");
     any = true;
   }
   if (qhas(q, "n")) {
@@ -1131,10 +1455,19 @@ static std::string handle_ui_set(const Query& q) {
   if (!any) throw HttpError{400, "no UI fields to set"};
 
   clamp_ui_nlm(next);
-  if (next.mode == "h2") next.Z = 1;  // H₂ is H-only LCAO (Z=1)
+  if (next.mode == "h2") next.Z = 1;  // H₂ is H-only (Z=1)
   if (!hydro::valid_Z(next.Z)) next.Z = 1;
   if (!hydro::valid_nlm(next.n, next.l, next.m)) {
     throw HttpError{400, "invalid n,l,m"};
+  }
+  if (next.method != "hf" && next.method != "zeff") next.method = "hf";
+  next.basis = "sto-3g";
+  {
+    const hf::AtomHF& a = hf::atom(next.Z);
+    if (!qhas(q, "mo") && (qhas(q, "Z") || qget(q, "element"))) {
+      next.mo = hf::homo_index(a);
+    }
+    next.mo = hf::clamp_mo(a, next.mo);
   }
 
   next.rev = g_desired.rev + 1;
@@ -1169,6 +1502,8 @@ static std::string dispatch(const std::string& method, const std::string& path, 
   if (path == "/v0/modes") return handle_modes();
   if (path == "/v0/orbitals") return handle_orbitals();
   if (path == "/v0/elements") return handle_elements();
+  if (path == "/v0/hf/info" || path == "/v0/hf") return handle_hf_info();
+  if (path == "/v0/mos") return handle_mos(q);
   if (path == "/v0/zeff") return handle_zeff(q);
   if (path == "/v0/energy") return handle_energy(q);
   if (path == "/v0/rmax") return handle_rmax(q);
@@ -1180,6 +1515,7 @@ static std::string dispatch(const std::string& method, const std::string& path, 
   if (path == "/v0/shell" || path == "/v0/isosurface") return handle_shell(q);
   if (path == "/v0/h2/constants") return handle_h2_constants();
   if (path == "/v0/h2/overlap") return handle_h2_overlap(q);
+  if (path == "/v0/h2/energy") return handle_h2_energy(q);
   if (path == "/v0/h2/psi2") return handle_h2_psi2(q);
   if (path == "/v0/h2/cloud") return handle_h2_cloud(q);
   if (path == "/v0/h2/slice") return handle_h2_slice(q);

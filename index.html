@@ -3,23 +3,23 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Orbitals · H–O · H₂ bond · Richard</title>
+  <title>Orbitals · HF / H–O · H₂ · Richard</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml"/>
   <link rel="icon" href="favicon.ico" sizes="any"/>
   <link rel="shortcut icon" href="favicon.ico"/>
-  <link rel="stylesheet" href="style.css?v=0.3.0"/>
+  <link rel="stylesheet" href="style.css?v=0.4.0"/>
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <h1>Hydrogenic orbitals</h1>
+      <h1>Atomic orbitals</h1>
       <p class="tagline" id="tagline">
-        Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span>
-        of the electron — not Bohr planetary orbits.
+        Hartree–Fock / STO-3G molecular orbitals as
+        <span class="math">|ψ<sub>i</sub>|²</span> — not Bohr planetary orbits.
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.3.0</span>
+      <span class="ver">v0.4.0</span>
       <span class="who">Richard · personal</span>
       <span class="api-drive" id="api-drive" hidden>API drive: off</span>
     </div>
@@ -33,44 +33,59 @@
         <button type="button" data-mode="h2">H₂ bond</button>
       </div>
 
+      <h2>Method</h2>
+      <div class="seg" id="method-seg">
+        <button type="button" data-method="hf" class="on">HF (STO-3G)</button>
+        <button type="button" data-method="zeff">Z_eff hydrogenic</button>
+      </div>
+
       <div id="atom-panel">
-        <h2>Element</h2>
-        <div id="element-grid" class="element-grid"></div>
         <p class="disclaimer honesty" id="element-honesty">
-          <strong>hydrogenic Z_eff approx — not exact multi-e.</strong>
-          Slater-type screening. Z=1 is exact H; Z=2…8 is not an exact
-          multi-electron Schrödinger eigenfunction.
+          <strong>Hartree–Fock / STO-3G — not exact multi-e; no correlation.</strong>
+          Closed shells (He, Be): RHF. Open shells (Li, B, C, N, O): UHF, α MOs.
+          H is the exact one-electron 1s. 3-21G is future.
         </p>
 
-        <h2>Orbital</h2>
-        <div id="orbital-grid" class="orbital-grid"></div>
+        <h2>Element</h2>
+        <div id="element-grid" class="element-grid"></div>
 
-        <h2>Quantum numbers</h2>
-        <div class="nlm">
-          <label>n
-            <select id="sel-n"></select>
-          </label>
-          <label>ℓ
-            <select id="sel-l"></select>
-          </label>
-          <label>m
-            <select id="sel-m"></select>
+        <div id="hf-orbital-wrap">
+          <h2>MO (α)</h2>
+          <div id="mo-grid" class="orbital-grid"></div>
+        </div>
+
+        <div id="zeff-orbital-wrap" hidden>
+          <h2>Orbital</h2>
+          <div id="orbital-grid" class="orbital-grid"></div>
+
+          <h2>Quantum numbers</h2>
+          <div class="nlm">
+            <label>n
+              <select id="sel-n"></select>
+            </label>
+            <label>ℓ
+              <select id="sel-l"></select>
+            </label>
+            <label>m
+              <select id="sel-m"></select>
+            </label>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="real-mode" checked/>
+            Real combinations
+            <span class="hint-inline">(p<sub>x</sub>, d<sub>xy</sub>, …)</span>
           </label>
         </div>
-        <label class="check">
-          <input type="checkbox" id="real-mode" checked/>
-          Real combinations
-          <span class="hint-inline">(p<sub>x</sub>, d<sub>xy</sub>, …)</span>
-        </label>
       </div>
 
       <div id="h2-panel" hidden>
         <h2>H₂ molecular orbital</h2>
         <p class="disclaimer" id="h2-disclaimer">
-          <strong>LCAO illustration</strong> of two H atoms forming H₂
-          (<span id="h2-kind">σ bonding</span>) — the probability density <span class="math">|ψ<sub>MO</sub>|²</span>
-          of a one-electron molecular orbital, <em>not</em> full CI / exact H₂,
-          and not a classical balls-and-sticks picture.
+          <strong>HF BO — not full CI.</strong>
+          Hartree–Fock / STO-3G under Born–Oppenheimer
+          (<span id="h2-kind">σ bonding</span>). Bonding / antibonding are the
+          occupied / virtual HF MOs, <em>not</em> exact H₂, and not a classical
+          balls-and-sticks picture. Element picker H-only.
         </p>
         <div class="seg" id="h2-mo-seg">
           <button type="button" data-bonding="1" class="on">Bonding σ<sub>g</sub></button>
@@ -118,9 +133,9 @@
       </label>
 
       <p class="foot-note" id="foot-note">
-        Sampled from the hydrogenic |ψ|² (or |ψ|) with Slater-type Z_eff.
-        Colour on real orbitals is the sign of ψ; point placement is the
-        probability density. Not exact multi-e for Z&gt;1.
+        Sampled from the HF/STO-3G |ψ_i|² (or |ψ|). Colour is the sign of ψ;
+        point placement is the probability density.
+        Hartree–Fock / STO-3G — not exact multi-e; no correlation.
       </p>
       <p class="panel-scroll-hint" id="panel-scroll-hint">more controls ↓</p>
     </aside>
@@ -159,51 +174,49 @@
       <div id="science-atom">
         <h2>Science</h2>
         <p class="disclaimer honesty" id="science-atom-honesty">
-          <strong>hydrogenic Z_eff approx — not exact multi-e.</strong>
-          Slater-type screening for the orbital being shown. Z=1 (hydrogen)
-          is the exact one-electron Coulomb problem. Z=2…8 is
-          <em>not</em> an exact multi-electron Schrödinger eigenfunction.
+          <strong>Hartree–Fock / STO-3G — not exact multi-e; no correlation.</strong>
+          Closed shells (He, Be): RHF (Roothaan–Hall). Open shells (Li, B, C, N, O):
+          UHF; the cloud is an α MO. H (Z=1) is the exact one-electron 1s.
+          method=zeff keeps the old Slater Z_eff hydrogenic cartoons.
         </p>
         <p id="science-atom-lead">
-          Hydrogenic orbitals
-          <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r; Z_eff) Y<sub>ℓm</sub>(θ,φ)</span>
-          with associated Laguerre radial functions evaluated at
-          <span class="math">ρ = 2 Z_eff r / n</span>.
+          Canonical Hartree–Fock MOs
+          <span class="math">ψ<sub>i</sub>(r) = Σ_μ C<sub>μi</sub> χ_μ(r)</span>
+          in a <strong>STO-3G</strong> minimal basis (1s for H/He; 1s,2s,2p for Li–O).
         </p>
         <p id="science-atom-energy">
-          Energy in this approximation:
-          <span class="math">E = −Z_eff² / (2 n²)</span> Hartree.
+          Reported: total E<sub>HF</sub> and orbital energy ε<sub>i</sub>.
+          For UHF, ⟨S²⟩ is listed. This is not CI / DFT / exact multi-e.
         </p>
         <p class="muted">
           This is not a planetary orbit. |ψ|² is the probability density of
-          finding the electron. Exact multi-electron atoms, packets, and
-          spectra are out of scope for v0.3.0.
+          finding the electron. Full CI/CCSD, DFT, Z&gt;8, and 3-21G are out of
+          scope for v0.4.0.
         </p>
       </div>
 
       <div id="science-h2" hidden>
         <h2>Science</h2>
         <p>
-          Two hydrogen <strong>1s</strong> atomic orbitals on nuclei A and B
-          along <span class="math">z</span>, separated by <span class="math">R(t)</span>.
-          A simple <strong>LCAO</strong> (linear combination of atomic orbitals)
-          one-electron MO:
+          Two hydrogen atoms on <span class="math">z</span> at ±R/2, each with a
+          <strong>STO-3G 1s</strong> AO. Restricted Hartree–Fock (Roothaan–Hall)
+          for the singlet under the <strong>Born–Oppenheimer</strong> approximation.
+          Bonding σ<sub>g</sub> is the occupied HF MO; antibonding σ<sub>u</sub>*
+          is the virtual. Scrub R(t) from separated atoms to R<sub>eq</sub> ≈ 1.40 a₀.
         </p>
         <p class="math-block">
-          σ<sub>g</sub> ≈ (ψ<sub>A</sub> + ψ<sub>B</sub>) / √(2(1+S))<br/>
-          σ<sub>u</sub>* ≈ (ψ<sub>A</sub> − ψ<sub>B</sub>) / √(2(1−S))
+          σ<sub>g</sub> = occupied HF MO (ε<sub>1</sub>)<br/>
+          σ<sub>u</sub>* = virtual HF MO (ε<sub>2</sub>)
         </p>
         <p>
-          Overlap <span class="math">S = ⟨1s<sub>A</sub>|1s<sub>B</sub>⟩ = e<sup>−R</sup>(1+R+R²/3)</span>.
-          The cloud is the MO probability density <span class="math">|ψ|²</span>.
-          Gold markers are the two protons — not classical atoms.
+          The cloud is <span class="math">|ψ<sub>i</sub>|²</span>. Gold markers
+          are the two protons — not classical atoms. Switch to Z_eff for the
+          old LCAO 1s cartoon.
         </p>
         <p class="muted">
-          Honest approximation: this is <em>not</em> the exact two-electron H₂
-          ground state (no correlation / full CI), not H₂⁺ either beyond the
-          same LCAO form, and not a balls-and-sticks cartoon. Bonding σ<sub>g</sub>
-          concentrates density between the nuclei; antibonding σ<sub>u</sub>*
-          has a nodal midplane. Textbook LCAO, not exact H₂.
+          <strong>HF BO — not full CI.</strong> This is not the exact two-electron
+          H₂ ground state (no correlation), not a balls-and-sticks cartoon.
+          RHF dissociates incorrectly at large R (well-known). Element H-only.
         </p>
       </div>
     </aside>
@@ -211,10 +224,10 @@
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Hydrogenic Z_eff orbitals (H–O, n≤3) · LCAO H₂ (H only) · WASM compute · v0.3.0
+    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · Z_eff legacy · WASM compute · v0.4.0
   </footer>
 
-  <script src="hydrogen.js?v=0.3.0"></script>
-  <script src="app.js?v=0.3.0"></script>
+  <script src="hydrogen.js?v=0.4.0"></script>
+  <script src="app.js?v=0.4.0"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 #include "wavefunction.hpp"
+#include "hf.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -464,6 +465,363 @@ KEEP void h2_slice(double R, int bonding, int square, int plane, int width,
       }
       const hydro::Psi p = hydro::h2_mo_at(R, bonding, x, y, z);
       const float w = signed_weight(p, square);
+      out[j * width + i] = w;
+      absmax = std::max(absmax, std::fabs(w));
+    }
+  }
+  g_last_absmax = absmax;
+}
+
+// ---- Hartree–Fock / STO-3G (CR-017) ----------------------------------------
+// Atomic MOs for Z=1…8; H₂ RHF under Born–Oppenheimer. Sampling reuses the
+// shell/slice patterns of the hydrogenic path; clouds use Metropolis–Hastings
+// on |ψ_i|² (no closed-form radial CDF for a general MO).
+
+KEEP int hf_atom_nmo(int Z) { return hf::atom(Z).nmo; }
+KEEP int hf_atom_nbf(int Z) { return hf::atom(Z).nbf; }
+KEEP int hf_atom_uhf(int Z) { return hf::atom(Z).uhf ? 1 : 0; }
+KEEP int hf_atom_converged(int Z) { return hf::atom(Z).converged ? 1 : 0; }
+KEEP int hf_atom_homo(int Z) { return hf::homo_index(hf::atom(Z)); }
+KEEP int hf_atom_kind(int Z, int mo) {
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  if (mo < static_cast<int>(a.kind.size())) return a.kind[static_cast<size_t>(mo)];
+  return 0;
+}
+KEEP int hf_atom_na(int Z) { return hf::atom(Z).n_alpha; }
+KEEP int hf_atom_nb(int Z) { return hf::atom(Z).n_beta; }
+KEEP double hf_atom_energy(int Z) { return hf::atom(Z).E; }
+KEEP double hf_atom_energy_sto3g(int Z) { return hf::atom(Z).E_sto3g; }
+KEEP double hf_atom_s2(int Z) { return hf::atom(Z).S2; }
+KEEP double hf_atom_eps(int Z, int mo) {
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  return a.eps[static_cast<size_t>(mo)];
+}
+KEEP double hf_atom_occ(int Z, int mo) {
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  return a.occ[static_cast<size_t>(mo)];
+}
+KEEP double hf_atom_psi(int Z, int mo, double x, double y, double z) {
+  return hf::psi_mo(hf::atom(Z), mo, x, y, z);
+}
+KEEP double hf_atom_rmax(int Z, int mo) { return hf::rmax_mo(hf::atom(Z), mo); }
+
+KEEP int hf_atom_cloud(int Z, int mo, int square, int npoints, unsigned int seed,
+                       float* out_xyz, float* out_aux) {
+  if (npoints <= 0 || !out_xyz || !out_aux) return 0;
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  if (a.exact_H) {
+    return hydro_cloud(1, 0, 0, 1, square, 1, npoints, seed, out_xyz, out_aux);
+  }
+  const double rmax = hf::rmax_mo(a, mo);
+  Rng rng(seed ? seed : 0xA11F0Cu);
+  double x = 0.0, y = 0.0, z = 0.35 * rmax;
+  double rho = 0.0;
+  for (int t = 0; t < 400; ++t) {
+    const double tx = (rng.next() * 2.0 - 1.0) * rmax;
+    const double ty = (rng.next() * 2.0 - 1.0) * rmax;
+    const double tz = (rng.next() * 2.0 - 1.0) * rmax;
+    const double p = hf::psi_mo(a, mo, tx, ty, tz);
+    const double r = p * p;
+    if (r > rho) {
+      rho = r;
+      x = tx;
+      y = ty;
+      z = tz;
+    }
+  }
+  if (rho < 1e-22) return 0;
+  const double step = rmax * 0.16;
+  const int burn = 120;
+  int filled = 0;
+  int guard = 0;
+  const int max_guard = npoints * 60 + 20000;
+  while (filled < npoints && guard < max_guard) {
+    ++guard;
+    const double nx = x + (rng.next() * 2.0 - 1.0) * step;
+    const double ny = y + (rng.next() * 2.0 - 1.0) * step;
+    const double nz = z + (rng.next() * 2.0 - 1.0) * step;
+    if (nx * nx + ny * ny + nz * nz > 2.6 * rmax * rmax) continue;
+    const double p = hf::psi_mo(a, mo, nx, ny, nz);
+    const double nrho = p * p;
+    if (nrho >= rho || rng.next() * rho < nrho) {
+      x = nx;
+      y = ny;
+      z = nz;
+      rho = std::max(nrho, 1e-30);
+    }
+    if (guard < burn || ((guard - burn) % 2 != 0)) continue;
+    const double pe = hf::psi_mo(a, mo, x, y, z);
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = signed_weight(hydro::Psi{pe, 0.0}, square);
+    ++filled;
+  }
+  return filled;
+}
+
+KEEP int hf_atom_shell(int Z, int mo, int square, int grid, float iso_frac, int max_points,
+                       float* out_xyz, float* out_aux) {
+  if (!out_xyz || !out_aux || max_points <= 0) return 0;
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  grid = std::max(16, std::min(grid, kShellGridMax));
+  const double extent = hf::rmax_mo(a, mo);
+  const int N = grid;
+  float* rho = g_shell_rho;
+  std::uint8_t* signbit = g_shell_sign;
+  float mx = 0.f;
+  const double h = (2.0 * extent) / (N - 1);
+  for (int iz = 0; iz < N; ++iz) {
+    const double z = -extent + h * iz;
+    for (int iy = 0; iy < N; ++iy) {
+      const double y = -extent + h * iy;
+      for (int ix = 0; ix < N; ++ix) {
+        const double x = -extent + h * ix;
+        const double p = hf::psi_mo(a, mo, x, y, z);
+        const double mag2 = p * p;
+        const float val = static_cast<float>(square ? mag2 : std::fabs(p));
+        const int idx = (iz * N + iy) * N + ix;
+        rho[idx] = val;
+        signbit[idx] = (p >= 0.0) ? 1 : 0;
+        if (val > mx) mx = val;
+      }
+    }
+  }
+  g_last_absmax = mx;
+  const float iso = std::max(mx * std::max(iso_frac, 0.005f), 1e-12f);
+  int filled = 0;
+  auto emit = [&](double x, double y, double z, float s) {
+    if (filled >= max_points) return;
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = s;
+    ++filled;
+  };
+  auto coord = [&](int i) { return -extent + h * i; };
+  auto idx3 = [&](int ix, int iy, int iz) { return (iz * N + iy) * N + ix; };
+  for (int iz = 0; iz < N && filled < max_points; ++iz) {
+    for (int iy = 0; iy < N && filled < max_points; ++iy) {
+      for (int ix = 0; ix < N && filled < max_points; ++ix) {
+        const int i0 = idx3(ix, iy, iz);
+        const float aa = rho[i0];
+        const float sgn = signbit[i0] ? 1.f : -1.f;
+        auto edge = [&](int jx, int jy, int jz) {
+          if (jx < 0 || jy < 0 || jz < 0 || jx >= N || jy >= N || jz >= N) return;
+          const float b = rho[idx3(jx, jy, jz)];
+          if ((aa >= iso) == (b >= iso)) return;
+          const float t = (iso - aa) / (b - aa + 1e-20f);
+          emit(coord(ix) + t * (coord(jx) - coord(ix)),
+               coord(iy) + t * (coord(jy) - coord(iy)),
+               coord(iz) + t * (coord(jz) - coord(iz)), sgn * iso);
+        };
+        edge(ix + 1, iy, iz);
+        edge(ix, iy + 1, iz);
+        edge(ix, iy, iz + 1);
+      }
+    }
+  }
+  return filled;
+}
+
+KEEP void hf_atom_slice(int Z, int mo, int square, int plane, int width, int height,
+                        float* out) {
+  g_last_absmax = 0.f;
+  if (width <= 0 || height <= 0 || !out) return;
+  const hf::AtomHF& a = hf::atom(Z);
+  mo = hf::clamp_mo(a, mo);
+  const double rmax = hf::rmax_mo(a, mo);
+  float absmax = 0.f;
+  for (int j = 0; j < height; ++j) {
+    const double v = (0.5 - (j + 0.5) / height) * 2.0;
+    for (int i = 0; i < width; ++i) {
+      const double u = ((i + 0.5) / width) * 2.0 - 1.0;
+      double x = 0, y = 0, z = 0;
+      if (plane == 0) {
+        x = u * rmax;
+        y = v * rmax;
+      } else if (plane == 1) {
+        x = u * rmax;
+        z = v * rmax;
+      } else {
+        y = u * rmax;
+        z = v * rmax;
+      }
+      const double p = hf::psi_mo(a, mo, x, y, z);
+      const float w = signed_weight(hydro::Psi{p, 0.0}, square);
+      out[j * width + i] = w;
+      absmax = std::max(absmax, std::fabs(w));
+    }
+  }
+  g_last_absmax = absmax;
+}
+
+KEEP double hf_h2_energy(double R) { return hf::h2(R).E; }
+KEEP double hf_h2_eps(double R, int mo) {
+  const hf::H2HF& m = hf::h2(R);
+  if (mo < 0) mo = 0;
+  if (mo > 1) mo = 1;
+  return m.eps[mo];
+}
+KEEP double hf_h2_psi(double R, int mo, double x, double y, double z) {
+  if (mo < 0) mo = 0;
+  if (mo > 1) mo = 1;
+  return hf::psi_h2(hf::h2(R), mo, x, y, z);
+}
+KEEP double hf_h2_rmax(double R) { return hf::rmax_h2(hf::h2(R)); }
+
+KEEP int hf_h2_cloud(double R, int mo, int square, int npoints, unsigned int seed,
+                     float* out_xyz, float* out_aux) {
+  if (npoints <= 0 || !out_xyz || !out_aux || !(R > 0.0) || !std::isfinite(R)) return 0;
+  if (mo < 0) mo = 0;
+  if (mo > 1) mo = 1;
+  const hf::H2HF& m = hf::h2(R);
+  const double rmax = hf::rmax_h2(m);
+  Rng rng(seed ? seed : 0x120017u);
+  const double zA = -0.5 * m.R;
+  const double zB = 0.5 * m.R;
+  double x = 0.0, y = 0.0, z = (mo == 0) ? 0.0 : 0.35 * m.R;
+  double rho = 0.0;
+  for (int t = 0; t < 300; ++t) {
+    const double zc = (rng.next() < 0.5) ? zA : zB;
+    const double tx = (rng.next() * 2.0 - 1.0) * 2.5;
+    const double ty = (rng.next() * 2.0 - 1.0) * 2.5;
+    const double tz = zc + (rng.next() * 2.0 - 1.0) * 2.5;
+    const double p = hf::psi_h2(m, mo, tx, ty, tz);
+    const double r = p * p;
+    if (r > rho) {
+      rho = r;
+      x = tx;
+      y = ty;
+      z = tz;
+    }
+  }
+  if (rho < 1e-22) return 0;
+  const double step = rmax * 0.12;
+  int filled = 0;
+  int guard = 0;
+  const int burn = 100;
+  const int max_guard = npoints * 60 + 20000;
+  while (filled < npoints && guard < max_guard) {
+    ++guard;
+    const double nx = x + (rng.next() * 2.0 - 1.0) * step;
+    const double ny = y + (rng.next() * 2.0 - 1.0) * step;
+    const double nz = z + (rng.next() * 2.0 - 1.0) * step;
+    const double p = hf::psi_h2(m, mo, nx, ny, nz);
+    const double nrho = p * p;
+    if (nrho >= rho || rng.next() * rho < nrho) {
+      x = nx;
+      y = ny;
+      z = nz;
+      rho = std::max(nrho, 1e-30);
+    }
+    if (guard < burn || ((guard - burn) % 2 != 0)) continue;
+    const double pe = hf::psi_h2(m, mo, x, y, z);
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = signed_weight(hydro::Psi{pe, 0.0}, square);
+    ++filled;
+  }
+  return filled;
+}
+
+KEEP int hf_h2_shell(double R, int mo, int square, int grid, float iso_frac, int max_points,
+                     float* out_xyz, float* out_aux) {
+  if (!out_xyz || !out_aux || max_points <= 0 || !(R > 0.0) || !std::isfinite(R)) return 0;
+  if (mo < 0) mo = 0;
+  if (mo > 1) mo = 1;
+  const hf::H2HF& m = hf::h2(R);
+  grid = std::max(16, std::min(grid, kShellGridMax));
+  const double extent = hf::rmax_h2(m);
+  const int N = grid;
+  float* rho = g_shell_rho;
+  std::uint8_t* signbit = g_shell_sign;
+  float mx = 0.f;
+  const double h = (2.0 * extent) / (N - 1);
+  for (int iz = 0; iz < N; ++iz) {
+    const double z = -extent + h * iz;
+    for (int iy = 0; iy < N; ++iy) {
+      const double y = -extent + h * iy;
+      for (int ix = 0; ix < N; ++ix) {
+        const double x = -extent + h * ix;
+        const double p = hf::psi_h2(m, mo, x, y, z);
+        const float val = static_cast<float>(square ? p * p : std::fabs(p));
+        const int idx = (iz * N + iy) * N + ix;
+        rho[idx] = val;
+        signbit[idx] = (p >= 0.0) ? 1 : 0;
+        if (val > mx) mx = val;
+      }
+    }
+  }
+  g_last_absmax = mx;
+  const float iso = std::max(mx * std::max(iso_frac, 0.005f), 1e-12f);
+  int filled = 0;
+  auto emit = [&](double x, double y, double z, float s) {
+    if (filled >= max_points) return;
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = s;
+    ++filled;
+  };
+  auto coord = [&](int i) { return -extent + h * i; };
+  auto idx3 = [&](int ix, int iy, int iz) { return (iz * N + iy) * N + ix; };
+  for (int iz = 0; iz < N && filled < max_points; ++iz) {
+    for (int iy = 0; iy < N && filled < max_points; ++iy) {
+      for (int ix = 0; ix < N && filled < max_points; ++ix) {
+        const int i0 = idx3(ix, iy, iz);
+        const float aa = rho[i0];
+        const float sgn = signbit[i0] ? 1.f : -1.f;
+        auto edge = [&](int jx, int jy, int jz) {
+          if (jx < 0 || jy < 0 || jz < 0 || jx >= N || jy >= N || jz >= N) return;
+          const float b = rho[idx3(jx, jy, jz)];
+          if ((aa >= iso) == (b >= iso)) return;
+          const float t = (iso - aa) / (b - aa + 1e-20f);
+          emit(coord(ix) + t * (coord(jx) - coord(ix)),
+               coord(iy) + t * (coord(jy) - coord(iy)),
+               coord(iz) + t * (coord(jz) - coord(iz)), sgn * iso);
+        };
+        edge(ix + 1, iy, iz);
+        edge(ix, iy + 1, iz);
+        edge(ix, iy, iz + 1);
+      }
+    }
+  }
+  return filled;
+}
+
+KEEP void hf_h2_slice(double R, int mo, int square, int plane, int width, int height,
+                      double extent, float* out) {
+  g_last_absmax = 0.f;
+  if (width <= 0 || height <= 0 || !out || !(R > 0.0) || !std::isfinite(R)) return;
+  if (mo < 0) mo = 0;
+  if (mo > 1) mo = 1;
+  const hf::H2HF& m = hf::h2(R);
+  if (!(extent > 0.0) || !std::isfinite(extent)) extent = hf::rmax_h2(m);
+  float absmax = 0.f;
+  for (int j = 0; j < height; ++j) {
+    const double v = (0.5 - (j + 0.5) / height) * 2.0;
+    for (int i = 0; i < width; ++i) {
+      const double u = ((i + 0.5) / width) * 2.0 - 1.0;
+      double x = 0, y = 0, z = 0;
+      if (plane == 0) {
+        x = u * extent;
+        y = v * extent;
+      } else if (plane == 1) {
+        x = u * extent;
+        z = v * extent;
+      } else {
+        y = u * extent;
+        z = v * extent;
+      }
+      const double p = hf::psi_h2(m, mo, x, y, z);
+      const float w = signed_weight(hydro::Psi{p, 0.0}, square);
       out[j * width + i] = w;
       absmax = std::max(absmax, std::fabs(w));
     }

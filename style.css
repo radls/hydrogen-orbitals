@@ -206,6 +206,17 @@ body {
   color: #f3e6c4;
 }
 
+#mo-grid button small {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--muted);
+  margin-top: 0.12rem;
+}
+#mo-grid button.on small { color: #c4a35a; }
+
+#method-seg button { font-size: 0.78rem; }
+
 .nlm {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
