@@ -30,7 +30,7 @@ Land Mac + box; no push unless asked.
 | CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
 | CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
 | CR-017 | 2026-09-20 | done | `7492c22` | Hartree–Fock / STO-3G for H–O + H₂. Scientist ACCEPT. |
-| CR-018 | 2026-09-20 | done (smoke) | — | Molecules H₂O, O₂, CO₂ under HF/STO-3G (Richard: drop CO₃). ACCEPT pending Scientist EUT. |
+| CR-018 | 2026-09-20 | done (smoke) | `9d52b54` | Molecules H₂O, O₂, CO₂ under HF/STO-3G (Richard: drop CO₃). ACCEPT pending Scientist EUT. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
