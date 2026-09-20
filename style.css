@@ -6,8 +6,8 @@
   --line: #2a2c34;
   --gold: #c4a35a;
   --gold-dim: #8a7340;
-  --pos: #d2664a;
-  --neg: #3d7ea6;
+  --pos: #ff8a48;
+  --neg: #4bc8f5;
   --focus: #e7e2d6;
   --radius: 10px;
   --font-ui: "Segoe UI", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
@@ -262,6 +262,8 @@ body {
 .slider { margin: 0.55rem 0; }
 .slider input { accent-color: var(--gold); }
 .slider span { font-family: var(--font-mono); font-size: 0.75rem; }
+.slider[hidden] { display: none; }
+.slider input:disabled { opacity: 0.4; pointer-events: none; }
 
 .foot-note, .muted, .slice-cap, .hud-help {
   color: var(--muted);
@@ -302,6 +304,7 @@ body {
   bottom: 1rem;
   pointer-events: none;
   z-index: 1;
+  text-shadow: 0 1px 2px #08090c, 0 0 10px #08090c;
 }
 
 .hud-name {
@@ -310,6 +313,29 @@ body {
 }
 
 .hud-en { color: var(--gold); font-family: var(--font-mono); font-size: 0.82rem; }
+
+.hud-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.7rem;
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.hud-legend .swatch {
+  display: inline-block;
+  width: 0.72rem;
+  height: 0.72rem;
+  border-radius: 2px;
+  margin-right: 0.28rem;
+  vertical-align: -0.1rem;
+  box-shadow: 0 0 0 1px rgba(231, 226, 214, 0.18);
+}
+
+.hud-legend .swatch.pos { background: var(--pos); }
+.hud-legend .swatch.neg { background: var(--neg); }
 
 .ghost {
   position: absolute;

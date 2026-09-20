@@ -45,6 +45,11 @@ int g_cdf_l = -1;
 double g_cdf_rmax = 0.0;
 float g_last_absmax = 1.f;
 
+// Marching-edges iso grid. 96³ ≈ 0.88M cells; shared (not re-entrant).
+constexpr int kShellGridMax = 96;
+float g_shell_rho[kShellGridMax * kShellGridMax * kShellGridMax];
+std::uint8_t g_shell_sign[kShellGridMax * kShellGridMax * kShellGridMax];
+
 void build_radial_cdf(int n, int l, double rmax) {
   if (g_cdf_n == n && g_cdf_l == l && g_cdf_rmax == rmax) return;
   g_cdf_n = n;
@@ -187,12 +192,11 @@ KEEP int hydro_shell(int n, int l, int m, int real_mode, int square, int grid,
                      float* out_aux) {
   if (!hydro::valid_nlm(n, l, m) || !out_xyz || !out_aux || max_points <= 0)
     return 0;
-  grid = std::max(16, std::min(grid, 56));
+  grid = std::max(16, std::min(grid, kShellGridMax));
   const double rmax = hydro::rmax_for(n, l);
   const int N = grid;
-  // density grid
-  static float rho[56 * 56 * 56];
-  static std::uint8_t signbit[56 * 56 * 56];
+  float* rho = g_shell_rho;
+  std::uint8_t* signbit = g_shell_sign;
   float mx = 0.f;
   const double extent = rmax;
   const double h = (2.0 * extent) / (N - 1);
@@ -346,11 +350,11 @@ KEEP int h2_shell(double R, int bonding, int square, int grid, float iso_frac,
   if (!out_xyz || !out_aux || max_points <= 0 || !(R > 0.0) || !std::isfinite(R))
     return 0;
   R = std::max(0.05, std::min(R, 40.0));
-  grid = std::max(16, std::min(grid, 56));
+  grid = std::max(16, std::min(grid, kShellGridMax));
   const double extent = hydro::h2_rmax_for(R);
   const int N = grid;
-  static float rho[56 * 56 * 56];
-  static std::uint8_t signbit[56 * 56 * 56];
+  float* rho = g_shell_rho;
+  std::uint8_t* signbit = g_shell_sign;
   float mx = 0.f;
   const double h = (2.0 * extent) / (N - 1);
   for (int iz = 0; iz < N; ++iz) {

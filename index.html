@@ -4,7 +4,7 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Hydrogen orbitals · H₂ bond · Richard</title>
-  <link rel="stylesheet" href="style.css"/>
+  <link rel="stylesheet" href="style.css?v=0.2.2"/>
 </head>
 <body>
   <header class="top">
@@ -16,7 +16,7 @@
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.2.1</span>
+      <span class="ver">v0.2.2</span>
       <span class="who">Richard · personal</span>
     </div>
   </header>
@@ -54,9 +54,9 @@
 
       <div id="h2-panel" hidden>
         <h2>H₂ molecular orbital</h2>
-        <p class="disclaimer">
+        <p class="disclaimer" id="h2-disclaimer">
           <strong>LCAO illustration</strong> of two H atoms forming H₂
-          (σ bonding) — the probability density <span class="math">|ψ<sub>MO</sub>|²</span>
+          (<span id="h2-kind">σ bonding</span>) — the probability density <span class="math">|ψ<sub>MO</sub>|²</span>
           of a one-electron molecular orbital, <em>not</em> full CI / exact H₂,
           and not a classical balls-and-sticks picture.
         </p>
@@ -78,7 +78,7 @@
           <input type="range" id="h2-speed" min="25" max="300" step="5" value="100"/>
           <span id="h2-speed-val">1.00×</span>
         </label>
-        <p class="foot-note">
+        <p class="foot-note" id="h2-foot">
           Nuclei A, B on z at ±R/2. Play: R from ~7.5 a₀ (two 1s clouds)
           → 1.40 a₀ (H₂ equilibrium). Bonding density concentrates between
           the nuclei.
@@ -94,14 +94,14 @@
         <button type="button" data-vis="cloud" class="on">Point cloud</button>
         <button type="button" data-vis="shell">Isosurface</button>
       </div>
-      <label class="slider">
+      <label class="slider" id="npoints-wrap">
         Points
         <input type="range" id="npoints" min="8000" max="120000" step="2000" value="50000"/>
         <span id="npoints-val">50000</span>
       </label>
-      <label class="slider" id="iso-wrap">
+      <label class="slider" id="iso-wrap" hidden>
         Iso fraction of max
-        <input type="range" id="iso" min="2" max="25" step="1" value="8"/>
+        <input type="range" id="iso" min="2" max="25" step="1" value="8" disabled/>
         <span id="iso-val">0.08</span>
       </label>
 
@@ -117,6 +117,10 @@
       <div class="hud">
         <div id="hud-name" class="hud-name">—</div>
         <div id="hud-en" class="hud-en"></div>
+        <div class="hud-legend" id="hud-legend">
+          <span class="swatch pos"></span> copper ψ&gt;0
+          <span class="swatch neg"></span> steel ψ&lt;0
+        </div>
         <div class="hud-help">drag to rotate · scroll to zoom · shift-drag pan</div>
       </div>
       <button type="button" id="reset-cam" class="ghost">Reset view</button>
@@ -154,7 +158,7 @@
         <p class="muted">
           This is not a planetary orbit. |ψ|² is the probability density of
           finding the electron. Multi-electron atoms, packets, and spectra are
-          out of scope for v0.2.1.
+          out of scope for v0.2.2.
         </p>
       </div>
 
@@ -178,9 +182,9 @@
         <p class="muted">
           Honest approximation: this is <em>not</em> the exact two-electron H₂
           ground state (no correlation / full CI), not H₂⁺ either beyond the
-          same LCAO form, and not a balls-and-sticks cartoon. It is the usual
-          textbook picture of σ bonding as two 1s clouds approaching and
-          overlapping.
+          same LCAO form, and not a balls-and-sticks cartoon. Bonding σ<sub>g</sub>
+          concentrates density between the nuclei; antibonding σ<sub>u</sub>*
+          has a nodal midplane. Textbook LCAO, not exact H₂.
         </p>
       </div>
     </aside>
@@ -188,10 +192,10 @@
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Closed-form hydrogenic orbitals · LCAO H₂ illustration · WASM compute · v0.2.1
+    Closed-form hydrogenic orbitals · LCAO H₂ illustration · WASM compute · v0.2.2
   </footer>
 
-  <script src="hydrogen.js"></script>
-  <script src="app.js"></script>
+  <script src="hydrogen.js?v=0.2.2"></script>
+  <script src="app.js?v=0.2.2"></script>
 </body>
 </html>

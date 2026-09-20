@@ -1,4 +1,4 @@
-/* Hydrogen orbitals v0.2.1 — thin JS + WebGL front end over the WASM module. */
+/* Hydrogen orbitals v0.2.2 — thin JS + WebGL front end over the WASM module. */
 (() => {
   "use strict";
 
@@ -23,10 +23,18 @@
   const H2_R_FAR = 7.5;
   const H2_R_EQ = 1.4;
   const H2_DURATION_MS = 5500;
+  const SHELL_GRID = 84;
+  const ASSET_VER = "0.2.2";
   const TAGLINE_ATOM =
     'Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span> of the electron — not Bohr planetary orbits.';
-  const TAGLINE_H2 =
+  const TAGLINE_H2_BOND =
     'Two H atoms forming H<sub>2</sub> (σ bonding). LCAO illustration of the MO probability density <span class="math">|ψ|²</span> — not full CI / exact H<sub>2</sub>.';
+  const TAGLINE_H2_ANTI =
+    'Two H atoms forming H<sub>2</sub> (σ* antibonding). LCAO illustration of the MO probability density <span class="math">|ψ|²</span> — not full CI / exact H<sub>2</sub>.';
+  const H2_FOOT_BOND =
+    "Nuclei A, B on z at ±R/2. Play: R from ~7.5 a₀ (two 1s clouds) → 1.40 a₀ (H₂ equilibrium). Bonding density concentrates between the nuclei.";
+  const H2_FOOT_ANTI =
+    "Nuclei A, B on z at ±R/2. Play: R from ~7.5 a₀ (two 1s clouds) → 1.40 a₀ (H₂ equilibrium). Antibonding density avoids the midplane — a node between the nuclei.";
 
   const state = {
     mode: "atom",
@@ -40,8 +48,8 @@
     npoints: 50000,
     iso: 0.08,
     yaw: 0.55,
-    pitch: 0.38,
-    dist: 2.7,
+    pitch: 0.26,
+    dist: 3.55,
     panX: 0,
     panY: 0,
     rmax: 8,
@@ -207,10 +215,7 @@
     $("h2-panel").hidden = mode !== "h2";
     $("science-atom").hidden = mode !== "atom";
     $("science-h2").hidden = mode !== "h2";
-    $("tagline").innerHTML = mode === "h2" ? TAGLINE_H2 : TAGLINE_ATOM;
-    $("foot-note").textContent = mode === "h2"
-      ? "Sampled from the LCAO MO density |ψ|² (or |ψ|). Colour is the sign of ψ_MO. Gold markers: nuclei A, B."
-      : "Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals is the sign of ψ; point placement is the probability density.";
+    syncModeCopy();
     document.querySelectorAll("#mode-seg button").forEach((b) => {
       b.classList.toggle("on", b.dataset.mode === mode);
     });
@@ -223,14 +228,54 @@
   }
 
   function resetCamera() {
+    // Slightly lower pitch + longer dist so lobes / H₂ nuclei keep margin after Reset.
     state.yaw = 0.55;
-    state.pitch = 0.38;
-    state.dist = 2.7;
+    state.pitch = 0.26;
+    state.dist = 3.55;
     state.panX = 0;
     state.panY = 0;
   }
 
+  function syncModeCopy() {
+    const h2 = state.mode === "h2";
+    const bonding = !!state.bonding;
+    $("tagline").innerHTML = h2
+      ? (bonding ? TAGLINE_H2_BOND : TAGLINE_H2_ANTI)
+      : TAGLINE_ATOM;
+    $("foot-note").textContent = h2
+      ? "Sampled from the LCAO MO density |ψ|² (or |ψ|). Colour is the sign of ψ_MO. Gold markers: nuclei A, B."
+      : "Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals is the sign of ψ; point placement is the probability density.";
+    const kind = $("h2-kind");
+    if (kind) kind.textContent = bonding ? "σ bonding" : "σ* antibonding";
+    const h2foot = $("h2-foot");
+    if (h2foot) h2foot.textContent = bonding ? H2_FOOT_BOND : H2_FOOT_ANTI;
+  }
+
+  function syncVisControls() {
+    const isShell = state.vis === "shell";
+    const np = $("npoints-wrap");
+    const iso = $("iso-wrap");
+    if (np) {
+      np.hidden = isShell;
+      const input = $("npoints");
+      if (input) input.disabled = isShell;
+    }
+    if (iso) {
+      iso.hidden = !isShell;
+      const input = $("iso");
+      if (input) input.disabled = !isShell;
+    }
+  }
+
+  function syncLegend() {
+    const el = $("hud-legend");
+    if (!el) return;
+    const showSign = state.mode === "h2" || !!state.real;
+    el.hidden = !showSign;
+  }
+
   function updateFacts() {
+    syncLegend();
     if (state.mode === "h2") {
       const R = h2R();
       const S = h2Overlap(R);
@@ -293,7 +338,7 @@
         if (state.vis === "shell") {
           count = mod._h2_shell(
             R, state.bonding, state.square,
-            48, state.iso, npoints, xyzPtr, auxPtr,
+            SHELL_GRID, state.iso, npoints, xyzPtr, auxPtr,
           );
         } else {
           count = mod._h2_cloud(
@@ -304,7 +349,7 @@
       } else if (state.vis === "shell") {
         count = mod._hydro_shell(
           state.n, state.l, state.m, state.real, state.square,
-          48, state.iso, npoints, xyzPtr, auxPtr,
+          SHELL_GRID, state.iso, npoints, xyzPtr, auxPtr,
         );
       } else {
         count = mod._hydro_cloud(
@@ -557,7 +602,7 @@
       target[1] + d * sp,
       target[2] + d * cp * cy,
     ];
-    const P = perspective(50 * Math.PI / 180, aspect, 0.05, 40);
+    const P = perspective(48 * Math.PI / 180, aspect, 0.05, 40);
     const V = lookAt(eye, target, [0, 1, 0]);
     return mul4(P, V);
   }
@@ -583,8 +628,8 @@
       void main() {
         vec4 p = uMVP * vec4(aPos * uInvR, 1.0);
         gl_Position = p;
-        float att = 2.2 / max(0.55, p.w);
-        gl_PointSize = clamp(uPoint * att, 1.2, 18.0);
+        float att = 4.4 / max(0.40, p.w);
+        gl_PointSize = clamp(uPoint * att, 3.0, 42.0);
         vAux = aAux;
       }
     `);
@@ -597,15 +642,15 @@
         vec2 c = gl_PointCoord * 2.0 - 1.0;
         float r2 = dot(c, c);
         if (r2 > 1.0) discard;
-        float a = uAlpha * (1.0 - r2) * (1.0 - r2);
+        float a = uAlpha * (1.0 - r2 * 0.92);
         vec3 col;
         if (uMode < 0.5) {
-          col = vAux >= 0.0 ? vec3(0.84, 0.40, 0.28) : vec3(0.24, 0.50, 0.67);
+          col = vAux >= 0.0 ? vec3(1.0, 0.62, 0.28) : vec3(0.38, 0.82, 1.0);
         } else {
           float t = vAux * 0.15915494 + 0.5;
-          col = vec3(0.55 + 0.4 * sin(6.2832 * t),
-                     0.35 + 0.25 * sin(6.2832 * t + 2.1),
-                     0.55 + 0.4 * sin(6.2832 * t + 4.2));
+          col = vec3(0.65 + 0.35 * sin(6.2832 * t),
+                     0.42 + 0.30 * sin(6.2832 * t + 2.1),
+                     0.65 + 0.35 * sin(6.2832 * t + 4.2));
         }
         gl_FragColor = vec4(col * a, a);
       }
@@ -745,9 +790,9 @@
           gl.useProgram(prog);
           gl.uniformMatrix4fv(gl.getUniformLocation(prog, "uMVP"), false, mvp);
           gl.uniform1f(gl.getUniformLocation(prog, "uInvR"), 1 / Math.max(state.rmax, 1e-3));
-          gl.uniform1f(gl.getUniformLocation(prog, "uPoint"), state.vis === "shell" ? 2.6 : 2.1);
+          gl.uniform1f(gl.getUniformLocation(prog, "uPoint"), state.vis === "shell" ? 9.2 : 5.8);
           gl.uniform1f(gl.getUniformLocation(prog, "uMode"), complex ? 1 : 0);
-          gl.uniform1f(gl.getUniformLocation(prog, "uAlpha"), state.vis === "shell" ? 0.85 : 0.22);
+          gl.uniform1f(gl.getUniformLocation(prog, "uAlpha"), state.vis === "shell" ? 0.98 : 0.62);
           gl.bindBuffer(gl.ARRAY_BUFFER, bufPos);
           gl.enableVertexAttribArray(locPos);
           gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
@@ -800,6 +845,8 @@
         const n = local.count;
         ctx.globalCompositeOperation = "lighter";
         const step = Math.max(1, Math.floor(n / 25000));
+        const shell = state.vis === "shell";
+        const pt = shell ? 3.4 : 2.6;
         for (let i = 0; i < n; i += step) {
           const x = xyz[i * 3] * invR;
           const y = xyz[i * 3 + 1] * invR;
@@ -812,9 +859,11 @@
           const sy = (1 - (clipy / clipw * 0.5 + 0.5)) * h;
           const s = local.complex || aux[i] >= 0;
           ctx.fillStyle = local.complex
-            ? "rgba(180,140,90,0.12)"
-            : (s ? "rgba(210,100,70,0.12)" : "rgba(60,130,170,0.12)");
-          ctx.fillRect(sx, sy, 1.5, 1.5);
+            ? (shell ? "rgba(230,190,110,0.62)" : "rgba(230,190,110,0.48)")
+            : (s
+              ? (shell ? "rgba(255,150,70,0.70)" : "rgba(255,148,70,0.52)")
+              : (shell ? "rgba(80,200,255,0.70)" : "rgba(80,200,255,0.52)"));
+          ctx.fillRect(sx, sy, pt, pt);
         }
         ctx.globalCompositeOperation = "source-over";
         if (local.nuclei) {
@@ -844,6 +893,7 @@
       b.addEventListener("click", () => {
         state.bonding = Number(b.dataset.bonding);
         document.querySelectorAll("#h2-mo-seg button").forEach((x) => x.classList.toggle("on", x === b));
+        syncModeCopy();
         resetCamera();
         dirty = true;
       });
@@ -915,6 +965,7 @@
       b.addEventListener("click", () => {
         state.vis = b.dataset.vis;
         document.querySelectorAll("#vis-seg button").forEach((x) => x.classList.toggle("on", x === b));
+        syncVisControls();
         dirty = true;
       });
     });
@@ -1013,6 +1064,8 @@
     renderOrbitalGrid();
     syncNlmSelects();
     bindControls();
+    syncVisControls();
+    syncModeCopy();
     resetCamera();
     renderer = createRenderer($("gl"));
     if (typeof HydrogenModule !== "function") {
@@ -1021,7 +1074,7 @@
     }
     try {
       mod = await HydrogenModule({
-        locateFile: (path) => path,
+        locateFile: (path) => `${path}?v=${ASSET_VER}`,
       });
     } catch (err) {
       setStatus("WASM failed: " + err);
