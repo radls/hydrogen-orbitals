@@ -3,7 +3,7 @@
 Local JSON HTTP API so agents can call the **C++ orbital core** without the
 browser. **No authentication.** The process binds **127.0.0.1 only**.
 
-The web UI remains **v0.2.2**. This API reports **`0.3.0-api`**.
+The web UI remains **v0.2.3**. This API reports **`0.3.0-api`**.
 
 Units are atomic units (a₀ = 1, Hartree). H₂ is the same LCAO illustration as
 the UI — **not** full CI / not the exact two-electron H₂ wavefunction.
@@ -107,7 +107,7 @@ Pretty-print: pipe through `python3 -m json.tool`.
 ## WASM `cwrap` (in-browser agents)
 
 The page loads `hydrogen.js` / `hydrogen.wasm` via `HydrogenModule()`. After
-`await HydrogenModule({ locateFile: p => p + '?v=0.2.2' })`, exports are on the
+`await HydrogenModule({ locateFile: p => p + '?v=0.2.3' })`, exports are on the
 module both as **`Module._name`** (what `app.js` uses) and via **`Module.cwrap`**.
 `cwrap` takes the name **without** the leading underscore.
 

@@ -44,6 +44,7 @@ Land Mac + box; no push unless asked.
 - **Opened:** 2026-09-19 (Richard via Alpha)
 - **Closed:** 2026-09-19
 - **Status:** done (unpaused 2026-09-20 after Scientist ACCEPT on CR-007/008; box `352f3b5`; POSIX `ho-api` builds on Mac. No push.)
+- **Accept:** Scientist ACCEPT (API) 2026-09-20 via Alpha.
 - **Request:** Design + implement a small local API that AI/agents can call (list orbitals/modes, sample \|ψ\|² / cloud params, H₂ R, energy readouts). Prefer C++ core + thin HTTP or documented WASM/cwrap surface. Document endpoints in `docs/AI_API.md`. No auth invent; local-only OK for v0.
 - **Fix:** Native C++ HTTP server `src/api.cpp` + `make api` → `./ho-api [--port 8787]`. Binds 127.0.0.1, CORS open, no auth. Reuses `wavefunction.hpp` and cloud sampling from `hydrogen.cpp` (no emscripten). App UI **0.2.3**; API version **0.3.0-api**. Doc: `docs/AI_API.md` (curl + WASM cwrap names).
 - **Verify:** `curl http://127.0.0.1:8787/health` → `{ok, version:"0.3.0-api", name}`; energy n=1 (−0.5 Ha); 1s ψ(0)=1/√π; cloud cap 2000; H₂ S(2), σ_g/σ_u* midpoint, nuclei in cloud JSON.
