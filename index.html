@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Hydrogen orbitals · Richard</title>
+  <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Hydrogen orbitals</h1>
+      <p class="tagline">
+        Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span>
+        of the electron — not Bohr planetary orbits.
+      </p>
+    </div>
+    <div class="meta">
+      <span class="ver">v0.1.0</span>
+      <span class="who">Richard · personal</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel picker">
+      <h2>Orbital</h2>
+      <div id="orbital-grid" class="orbital-grid"></div>
+
+      <h2>Quantum numbers</h2>
+      <div class="nlm">
+        <label>n
+          <select id="sel-n"></select>
+        </label>
+        <label>ℓ
+          <select id="sel-l"></select>
+        </label>
+        <label>m
+          <select id="sel-m"></select>
+        </label>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="real-mode" checked/>
+        Real combinations
+        <span class="hint-inline">(p<sub>x</sub>, d<sub>xy</sub>, …)</span>
+      </label>
+
+      <h2>Density</h2>
+      <div class="seg" id="square-seg">
+        <button type="button" data-square="1" class="on">|ψ|²</button>
+        <button type="button" data-square="0">|ψ|</button>
+      </div>
+      <div class="seg" id="vis-seg">
+        <button type="button" data-vis="cloud" class="on">Point cloud</button>
+        <button type="button" data-vis="shell">Isosurface</button>
+      </div>
+      <label class="slider">
+        Points
+        <input type="range" id="npoints" min="8000" max="120000" step="2000" value="50000"/>
+        <span id="npoints-val">50000</span>
+      </label>
+      <label class="slider" id="iso-wrap">
+        Iso fraction of max
+        <input type="range" id="iso" min="2" max="25" step="1" value="8"/>
+        <span id="iso-val">0.08</span>
+      </label>
+
+      <p class="foot-note">
+        Sampled from the hydrogenic |ψ|² (or |ψ|). Colour on real orbitals
+        is the sign of ψ; point placement is the probability density.
+      </p>
+    </aside>
+
+    <section class="view3d">
+      <canvas id="gl"></canvas>
+      <div id="status" class="status">Loading WASM…</div>
+      <div class="hud">
+        <div id="hud-name" class="hud-name">—</div>
+        <div id="hud-en" class="hud-en"></div>
+        <div class="hud-help">drag to rotate · scroll to zoom · shift-drag pan</div>
+      </div>
+      <button type="button" id="reset-cam" class="ghost">Reset view</button>
+    </section>
+
+    <aside class="panel side">
+      <h2>State</h2>
+      <dl class="facts" id="facts"></dl>
+
+      <h2>2D slice</h2>
+      <div class="seg" id="plane-seg">
+        <button type="button" data-plane="0">xy</button>
+        <button type="button" data-plane="1" class="on">xz</button>
+        <button type="button" data-plane="2">yz</button>
+      </div>
+      <div class="slice-wrap">
+        <canvas id="slice" width="384" height="384"></canvas>
+        <p id="slice-cap" class="slice-cap"></p>
+      </div>
+
+      <h2>Science</h2>
+      <p>
+        Stationary states of the hydrogen atom (one electron, Coulomb potential)
+        in atomic units. The wavefunction is
+        <span class="math">ψ<sub>nlm</sub> = R<sub>nℓ</sub>(r) Y<sub>ℓm</sub>(θ,φ)</span>
+        with associated Laguerre radial functions and spherical harmonics.
+      </p>
+      <p>
+        Energy depends only on n:
+        <span class="math">E<sub>n</sub> = −½ n<sup>−2</sup></span> Hartree
+        <span class="math">= −13.6&nbsp;eV / n²</span>
+        so <span class="math">E<sub>n</sub> ∝ −1/n²</span>.
+      </p>
+      <p class="muted">
+        This is not a planetary orbit. |ψ|² is the probability density of
+        finding the electron. Multi-electron atoms, packets, and spectra are
+        out of scope for v0.1.0.
+      </p>
+    </aside>
+  </main>
+
+  <footer class="bottom">
+    Personal project for Richard / radls — not Lippert.
+    Closed-form hydrogenic orbitals · WASM compute · v0.1.0
+  </footer>
+
+  <script src="hydrogen.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

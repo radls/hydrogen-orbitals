@@ -1,0 +1,283 @@
+#include "wavefunction.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#define KEEP EMSCRIPTEN_KEEPALIVE
+#else
+#define KEEP
+#endif
+
+namespace {
+
+struct Rng {
+  std::uint64_t s;
+  explicit Rng(std::uint32_t seed) {
+    s = seed ? (seed | 1ull) : 0x9E3779B97F4A7C15ull;
+    // scramble
+    s ^= s >> 30;
+    s *= 0xbf58476d1ce4e5b9ull;
+    s ^= s >> 27;
+    s *= 0x94d049bb133111ebull;
+    s ^= s >> 31;
+    if (s == 0) s = 1;
+  }
+  std::uint32_t nextu() {
+    std::uint64_t x = s;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    s = x;
+    return static_cast<std::uint32_t>((x * 0x2545F4914F6CDD1Dull) >> 32);
+  }
+  double next() { return nextu() * (1.0 / 4294967296.0); }
+};
+
+constexpr int kCdfBins = 2048;
+double g_cdf[kCdfBins];
+double g_r[kCdfBins];
+int g_cdf_n = -1;
+int g_cdf_l = -1;
+double g_cdf_rmax = 0.0;
+float g_last_absmax = 1.f;
+
+void build_radial_cdf(int n, int l, double rmax) {
+  if (g_cdf_n == n && g_cdf_l == l && g_cdf_rmax == rmax) return;
+  g_cdf_n = n;
+  g_cdf_l = l;
+  g_cdf_rmax = rmax;
+  const double dr = rmax / (kCdfBins - 1);
+  double acc = 0.0;
+  g_cdf[0] = 0.0;
+  g_r[0] = 0.0;
+  double prev = 0.0;
+  for (int i = 1; i < kCdfBins; ++i) {
+    const double r = dr * i;
+    g_r[i] = r;
+    const double R = hydro::radial_R(n, l, r);
+    const double pdf = r * r * R * R;
+    acc += 0.5 * (prev + pdf) * dr;
+    g_cdf[i] = acc;
+    prev = pdf;
+  }
+  if (acc <= 0.0) {
+    for (int i = 0; i < kCdfBins; ++i) g_cdf[i] = static_cast<double>(i) / (kCdfBins - 1);
+    return;
+  }
+  for (int i = 0; i < kCdfBins; ++i) g_cdf[i] /= acc;
+  g_cdf[kCdfBins - 1] = 1.0;
+}
+
+double sample_r(Rng& rng) {
+  const double u = rng.next();
+  int lo = 0, hi = kCdfBins - 1;
+  while (lo < hi) {
+    const int mid = (lo + hi) >> 1;
+    if (g_cdf[mid] < u) lo = mid + 1;
+    else hi = mid;
+  }
+  const int i = std::max(1, lo);
+  const double c0 = g_cdf[i - 1];
+  const double c1 = g_cdf[i];
+  const double t = (c1 > c0) ? (u - c0) / (c1 - c0) : 0.0;
+  return g_r[i - 1] + t * (g_r[i] - g_r[i - 1]);
+}
+
+void sphere_dir(Rng& rng, double& x, double& y, double& z) {
+  const double cz = 2.0 * rng.next() - 1.0;
+  const double phi = 2.0 * hydro::kPi * rng.next();
+  const double s = std::sqrt(std::max(0.0, 1.0 - cz * cz));
+  x = s * std::cos(phi);
+  y = s * std::sin(phi);
+  z = cz;
+}
+
+double y2_of_dir(int l, int m, int real_mode, double x, double y, double z) {
+  if (real_mode) {
+    const double a = hydro::ylm_real(l, m, x, y, z, 1.0);
+    return a * a;
+  }
+  double yr = 0, yi = 0;
+  hydro::ylm_complex(l, m, x, y, z, 1.0, &yr, &yi);
+  return yr * yr + yi * yi;
+}
+
+double estimate_y2max(int l, int m, int real_mode, Rng& rng) {
+  double mx = 0.0;
+  for (int i = 0; i < 4000; ++i) {
+    double x, y, z;
+    sphere_dir(rng, x, y, z);
+    mx = std::max(mx, y2_of_dir(l, m, real_mode, x, y, z));
+  }
+  return mx * 1.15 + 1e-18;
+}
+
+float signed_weight(const hydro::Psi& p, int square) {
+  const double mag2 = p.re * p.re + p.im * p.im;
+  const double mag = std::sqrt(mag2);
+  const double w = square ? mag2 : mag;
+  if (p.im == 0.0 && p.re == 0.0) return 0.f;
+  // Real orbitals: sign of ψ. Complex: keep positive (phase stored separately).
+  if (std::fabs(p.im) < 1e-18 * (1.0 + mag)) {
+    return static_cast<float>(std::copysign(w, p.re));
+  }
+  return static_cast<float>(w);
+}
+
+}  // namespace
+
+extern "C" {
+
+KEEP double hydro_energy(int n) { return hydro::energy_hartree(n); }
+KEEP double hydro_energy_ev(int n) { return hydro::energy_eV(n); }
+KEEP double hydro_rmax(int n, int l) { return hydro::rmax_for(n, l); }
+KEEP float hydro_last_absmax(void) { return g_last_absmax; }
+
+KEEP double hydro_psi_re(int n, int l, int m, int real_mode, double x, double y,
+                         double z) {
+  return hydro::psi_at(n, l, m, real_mode, x, y, z).re;
+}
+
+KEEP double hydro_psi_im(int n, int l, int m, int real_mode, double x, double y,
+                         double z) {
+  return hydro::psi_at(n, l, m, real_mode, x, y, z).im;
+}
+
+KEEP int hydro_cloud(int n, int l, int m, int real_mode, int square, int npoints,
+                     unsigned int seed, float* out_xyz, float* out_aux) {
+  if (!hydro::valid_nlm(n, l, m) || npoints <= 0 || !out_xyz || !out_aux) return 0;
+  const double rmax = hydro::rmax_for(n, l);
+  Rng rng(seed ? seed : 0xC0FFEEu);
+  build_radial_cdf(n, l, rmax);
+  const double y2max = estimate_y2max(l, m, real_mode, rng);
+
+  int filled = 0;
+  int guard = 0;
+  const int max_guard = npoints * 80 + 10000;
+  while (filled < npoints && guard < max_guard) {
+    ++guard;
+    const double r = sample_r(rng);
+    double dx, dy, dz;
+    sphere_dir(rng, dx, dy, dz);
+    const double y2 = y2_of_dir(l, m, real_mode, dx, dy, dz);
+    if (rng.next() * y2max > y2) continue;
+    const double x = r * dx;
+    const double y = r * dy;
+    const double z = r * dz;
+    const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    if (real_mode) {
+      out_aux[filled] = signed_weight(p, square);
+    } else {
+      out_aux[filled] = static_cast<float>(std::atan2(p.im, p.re));
+    }
+    ++filled;
+  }
+  return filled;
+}
+
+KEEP int hydro_shell(int n, int l, int m, int real_mode, int square, int grid,
+                     float iso_frac, int max_points, float* out_xyz,
+                     float* out_aux) {
+  if (!hydro::valid_nlm(n, l, m) || !out_xyz || !out_aux || max_points <= 0)
+    return 0;
+  grid = std::max(16, std::min(grid, 56));
+  const double rmax = hydro::rmax_for(n, l);
+  const int N = grid;
+  // density grid
+  static float rho[56 * 56 * 56];
+  static std::uint8_t signbit[56 * 56 * 56];
+  float mx = 0.f;
+  const double extent = rmax;
+  const double h = (2.0 * extent) / (N - 1);
+  for (int iz = 0; iz < N; ++iz) {
+    const double z = -extent + h * iz;
+    for (int iy = 0; iy < N; ++iy) {
+      const double y = -extent + h * iy;
+      for (int ix = 0; ix < N; ++ix) {
+        const double x = -extent + h * ix;
+        const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+        const double mag2 = p.re * p.re + p.im * p.im;
+        const float val = static_cast<float>(square ? mag2 : std::sqrt(mag2));
+        const int idx = (iz * N + iy) * N + ix;
+        rho[idx] = val;
+        signbit[idx] = (p.re >= 0.0) ? 1 : 0;
+        if (val > mx) mx = val;
+      }
+    }
+  }
+  g_last_absmax = mx;
+  const float iso = std::max(mx * std::max(iso_frac, 0.005f), 1e-12f);
+  int filled = 0;
+  auto emit = [&](double x, double y, double z, float s) {
+    if (filled >= max_points) return;
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = s;
+    ++filled;
+  };
+  auto coord = [&](int i) { return -extent + h * i; };
+  auto idx3 = [&](int ix, int iy, int iz) { return (iz * N + iy) * N + ix; };
+
+  for (int iz = 0; iz < N && filled < max_points; ++iz) {
+    for (int iy = 0; iy < N && filled < max_points; ++iy) {
+      for (int ix = 0; ix < N && filled < max_points; ++ix) {
+        const int i0 = idx3(ix, iy, iz);
+        const float a = rho[i0];
+        const float sgn = signbit[i0] ? 1.f : -1.f;
+        auto edge = [&](int jx, int jy, int jz) {
+          if (jx < 0 || jy < 0 || jz < 0 || jx >= N || jy >= N || jz >= N) return;
+          const float b = rho[idx3(jx, jy, jz)];
+          if ((a >= iso) == (b >= iso)) return;
+          const float t = (iso - a) / (b - a + 1e-20f);
+          const double x = coord(ix) + t * (coord(jx) - coord(ix));
+          const double y = coord(iy) + t * (coord(jy) - coord(iy));
+          const double z = coord(iz) + t * (coord(jz) - coord(iz));
+          emit(x, y, z, sgn * iso);
+        };
+        edge(ix + 1, iy, iz);
+        edge(ix, iy + 1, iz);
+        edge(ix, iy, iz + 1);
+      }
+    }
+  }
+  return filled;
+}
+
+KEEP void hydro_slice(int n, int l, int m, int real_mode, int square, int plane,
+                      int width, int height, float* out) {
+  g_last_absmax = 0.f;
+  if (!hydro::valid_nlm(n, l, m) || width <= 0 || height <= 0 || !out) return;
+  const double rmax = hydro::rmax_for(n, l);
+  float absmax = 0.f;
+  for (int j = 0; j < height; ++j) {
+    const double v = (0.5 - (j + 0.5) / height) * 2.0;  // +up
+    for (int i = 0; i < width; ++i) {
+      const double u = ((i + 0.5) / width) * 2.0 - 1.0;
+      double x = 0, y = 0, z = 0;
+      if (plane == 0) {  // xy, z = 0
+        x = u * rmax;
+        y = v * rmax;
+      } else if (plane == 1) {  // xz, y = 0
+        x = u * rmax;
+        z = v * rmax;
+      } else {  // yz, x = 0
+        y = u * rmax;
+        z = v * rmax;
+      }
+      const hydro::Psi p = hydro::psi_at(n, l, m, real_mode, x, y, z);
+      const float w = signed_weight(p, square);
+      out[j * width + i] = w;
+      absmax = std::max(absmax, std::fabs(w));
+    }
+  }
+  g_last_absmax = absmax;
+}
+
+}  // extern "C"
