@@ -1,4 +1,4 @@
-/* Hydrogen orbitals v0.2.2 — thin JS + WebGL front end over the WASM module. */
+/* Hydrogen orbitals v0.2.3 — thin JS + WebGL front end over the WASM module. */
 (() => {
   "use strict";
 
@@ -24,7 +24,7 @@
   const H2_R_EQ = 1.4;
   const H2_DURATION_MS = 5500;
   const SHELL_GRID = 84;
-  const ASSET_VER = "0.2.2";
+  const ASSET_VER = "0.2.3";
   const TAGLINE_ATOM =
     'Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span> of the electron — not Bohr planetary orbits.';
   const TAGLINE_H2_BOND =
@@ -45,11 +45,11 @@
     square: 1,
     vis: "cloud",
     plane: 1,
-    npoints: 50000,
+    npoints: 22000,
     iso: 0.08,
     yaw: 0.55,
-    pitch: 0.26,
-    dist: 3.55,
+    pitch: 0.32,
+    dist: 3.2,
     panX: 0,
     panY: 0,
     rmax: 8,
@@ -230,8 +230,8 @@
   function resetCamera() {
     // Slightly lower pitch + longer dist so lobes / H₂ nuclei keep margin after Reset.
     state.yaw = 0.55;
-    state.pitch = 0.26;
-    state.dist = 3.55;
+    state.pitch = 0.32;
+    state.dist = 3.2;
     state.panX = 0;
     state.panY = 0;
   }
@@ -629,7 +629,7 @@
         vec4 p = uMVP * vec4(aPos * uInvR, 1.0);
         gl_Position = p;
         float att = 4.4 / max(0.40, p.w);
-        gl_PointSize = clamp(uPoint * att, 3.0, 42.0);
+        gl_PointSize = clamp(uPoint * att, 2.0, 22.0);
         vAux = aAux;
       }
     `);
@@ -790,9 +790,9 @@
           gl.useProgram(prog);
           gl.uniformMatrix4fv(gl.getUniformLocation(prog, "uMVP"), false, mvp);
           gl.uniform1f(gl.getUniformLocation(prog, "uInvR"), 1 / Math.max(state.rmax, 1e-3));
-          gl.uniform1f(gl.getUniformLocation(prog, "uPoint"), state.vis === "shell" ? 9.2 : 5.8);
+          gl.uniform1f(gl.getUniformLocation(prog, "uPoint"), state.vis === "shell" ? 5.5 : 3.2);
           gl.uniform1f(gl.getUniformLocation(prog, "uMode"), complex ? 1 : 0);
-          gl.uniform1f(gl.getUniformLocation(prog, "uAlpha"), state.vis === "shell" ? 0.98 : 0.62);
+          gl.uniform1f(gl.getUniformLocation(prog, "uAlpha"), state.vis === "shell" ? 0.78 : 0.30);
           gl.bindBuffer(gl.ARRAY_BUFFER, bufPos);
           gl.enableVertexAttribArray(locPos);
           gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
@@ -859,10 +859,10 @@
           const sy = (1 - (clipy / clipw * 0.5 + 0.5)) * h;
           const s = local.complex || aux[i] >= 0;
           ctx.fillStyle = local.complex
-            ? (shell ? "rgba(230,190,110,0.62)" : "rgba(230,190,110,0.48)")
+            ? (shell ? "rgba(230,190,110,0.40)" : "rgba(210,120,80,0.22)")
             : (s
               ? (shell ? "rgba(255,150,70,0.70)" : "rgba(255,148,70,0.52)")
-              : (shell ? "rgba(80,200,255,0.70)" : "rgba(80,200,255,0.52)"));
+              : (shell ? "rgba(80,180,230,0.38)" : "rgba(80,160,210,0.22)"));
           ctx.fillRect(sx, sy, pt, pt);
         }
         ctx.globalCompositeOperation = "source-over";

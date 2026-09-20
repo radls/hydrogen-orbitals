@@ -16,9 +16,11 @@ Land Mac + box; no push unless asked.
 |----|------|--------|--------|---------|
 | CR-001 | 2026-09-19 | done | `42413b6` | Plot origin off the view screen; center it (atomic + H₂). |
 | CR-002 | 2026-09-19 | done | `6ed46de` | Usability / visual barrier pass (v0.2.2). |
-| CR-003 | 2026-09-19 | open | — | AI API v0 — local API for agents + `docs/AI_API.md`. |
+| CR-003 | 2026-09-19 | paused | `352f3b5` | AI API v0 — local API for agents + `docs/AI_API.md`. (paused until CR-007/008 PASS) |
 | CR-004 | 2026-09-19 | deferred | — | Multi-element orbitals (roadmap). |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
+| CR-007 | 2026-09-20 | done | pending | Cloud density too high — reduce default so structure is readable. |
+| CR-008 | 2026-09-20 | done | pending | Origin still not centered in the viewport (re-debug camera). |
 
 ## CR-001 — Center plot origin
 
@@ -43,8 +45,11 @@ Land Mac + box; no push unless asked.
 ## CR-003 — AI API v0
 
 - **Opened:** 2026-09-19 (Richard via Alpha)
-- **Status:** open
+- **Closed:** 2026-09-19
+- **Status:** done (box local commit `352f3b5`; POSIX `ho-api` also builds on Mac. No push.)
 - **Request:** Design + implement a small local API that AI/agents can call (list orbitals/modes, sample \|ψ\|² / cloud params, H₂ R, energy readouts). Prefer C++ core + thin HTTP or documented WASM/cwrap surface. Document endpoints in `docs/AI_API.md`. No auth invent; local-only OK for v0.
+- **Fix:** Native C++ HTTP server `src/api.cpp` + `make api` → `./ho-api [--port 8787]`. Binds 127.0.0.1, CORS open, no auth. Reuses `wavefunction.hpp` and cloud sampling from `hydrogen.cpp` (no emscripten). App UI stays **0.2.2**; API version **0.3.0-api**. Doc: `docs/AI_API.md` (curl + WASM cwrap names).
+- **Verify:** `curl http://127.0.0.1:8787/health` → `{ok, version:"0.3.0-api", name}`; energy n=1 (−0.5 Ha); 1s ψ(0)=1/√π; cloud cap 2000; H₂ S(2), σ_g/σ_u* midpoint, nuclei in cloud JSON.
 
 ## CR-004 — Multi-element orbitals (backlog)
 
@@ -57,3 +62,22 @@ Land Mac + box; no push unless asked.
 - **Opened:** 2026-09-19 (Richard via Alpha)
 - **Status:** deferred (roadmap only; no full build yet)
 - **Request:** Dynamic molecule builder UI + model.
+
+
+## CR-007 — Cloud density too high
+
+- **Opened:** 2026-09-20 (Richard via Alpha — re-test after CR-002)
+- **Closed:** 2026-09-20
+- **Status:** done (UI verified; commit pending)
+- **Request:** Reduce default point-cloud / sample density (and/or opacity) so structure is readable, not a solid blob. Keep a control if useful; default must look clear.
+- **Fix:** Default points **22000** (slider still 8k–120k); cloud α≈0.30 / point size 3.2; shell α≈0.78. Version **0.2.3**.
+- **Verify:** 2p_z readable structure, not opaque blob. Shot: `shots/cr007-density-default.png`. Hero: `shots/cr007-008-hero.png`.
+
+## CR-008 — Origin still not centered in the viewport
+
+- **Opened:** 2026-09-20 (Richard via Alpha — re-test after CR-001/002)
+- **Closed:** 2026-09-20
+- **Status:** done (UI verified; commit pending)
+- **Request:** CR-001/002 did not satisfy. Re-debug camera/lookAt/canvas layout so the nucleus / H₂ midpoint is visually centered on load and after Reset view. Verify by rotating.
+- **Fix:** Lock `.layout` to `height: calc(100vh - …)` with side panels scrolling internally so the WebGL canvas center matches the visible panel center (tall side content no longer stretches the canvas off-screen).
+- **Verify:** origin on H/V midlines after load, rotate, Reset. Shots: `shots/cr008-centered-reset.png`, `shots/cr007-008-hero.png`.

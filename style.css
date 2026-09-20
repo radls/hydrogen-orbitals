@@ -81,7 +81,11 @@ body {
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 320px);
   gap: 0;
-  min-height: calc(100vh - 8.2rem);
+  /* Lock to the window so the WebGL origin stays in the visible panel center
+     (tall side panels must scroll inside themselves, not stretch the canvas). */
+  height: calc(100vh - 8.2rem);
+  min-height: 0;
+  overflow: hidden;
 }
 
 .panel {
@@ -89,6 +93,7 @@ body {
   background: var(--bg-panel);
   border-right: 1px solid var(--line);
   overflow: auto;
+  min-height: 0;
 }
 
 .side {
@@ -272,8 +277,9 @@ body {
 
 .view3d {
   position: relative;
-  min-height: 420px;
+  min-height: 0;
   height: 100%;
+  overflow: hidden;
   background: #08090c;
 }
 
@@ -394,7 +400,8 @@ body {
   .layout {
     grid-template-columns: 1fr;
   }
-  .view3d { height: 62vh; min-height: 360px; }
+  .layout { height: auto; min-height: 0; overflow: visible; }
+  .view3d { height: 58vh; min-height: 320px; }
   .panel, .side { border: none; border-top: 1px solid var(--line); }
   .top { flex-direction: column; align-items: flex-start; }
   .meta { align-items: flex-start; }
