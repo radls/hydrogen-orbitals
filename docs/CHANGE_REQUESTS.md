@@ -8,7 +8,7 @@ Land Mac + box; no push unless asked.
 
 ## Product vision (long-term — document, not full build yet)
 
-1. Orbitals for **all elements** (beyond H) — CR-004 scoped first: n≤3, Z=1…8 with Z_eff honesty (**done** smoke; ACCEPT pending Scientist EUT).
+1. Orbitals for **all elements** (beyond H) — CR-004: n≤3, Z=1…8 Z_eff (**Scientist ACCEPT**). CR-017: replace with HF.
 2. **Dynamic molecule building** UI + model (CR-005).
 3. **API for AI** to leverage the compute/visualizer (CR-003 v0 now; expand later).
 
@@ -17,7 +17,7 @@ Land Mac + box; no push unless asked.
 | CR-001 | 2026-09-19 | done | `42413b6` | Plot origin off the view screen; center it (atomic + H₂). |
 | CR-002 | 2026-09-19 | done | `6ed46de` | Usability / visual barrier pass (v0.2.2). |
 | CR-003 | 2026-09-19 | done | `352f3b5` | AI API v0 — local API for agents + `docs/AI_API.md`. |
-| CR-004 | 2026-09-20 | done | `a89cd86` | Multi-element n≤3 orbitals Z=1…8 (H–O); Z_eff honesty. ACCEPT pending Scientist EUT. |
+| CR-004 | 2026-09-20 | done | `a89cd86` | Multi-element n≤3 orbitals Z=1…8 (H–O); Z_eff honesty. Scientist ACCEPT. |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
 | CR-007 | 2026-09-20 | done | `77f9cda` | Cloud density too high — reduce default so structure is readable. |
 | CR-008 | 2026-09-20 | done | `77f9cda` | Origin still not centered in the viewport (re-debug camera). |
@@ -61,15 +61,15 @@ Land Mac + box; no push unless asked.
 
 - **Opened:** 2026-09-19 (Richard via Alpha); **scoped 2026-09-20**
 - **Closed (smoke):** 2026-09-20
-- **Status:** done (box local smoke). **ACCEPT pending Scientist EUT.**
+- **Status:** done. **Scientist ACCEPT** 2026-09-20 via Alpha. Mac `a89cd86` (+ `4d12ed0` docs).
 - **Request (scoped):** Electron orbitals with **n≤3** for **all elements up to oxygen** (Z=1…8: H, He, Li, Be, B, C, N, O).
   - UI: pick element + orbital (1s, 2s, 2p, 3s, 3p, 3d as applicable for n≤3)
   - Theory honesty: multi-electron is **not** exact H; use stated approximation (e.g. hydrogenic with Z_eff / Slater-type screening); label clearly in UI + `docs/AI_API.md` /modes
   - C++/WASM compute; API exposes element+orbital; UI↔API drive (CR-009) must work for element switch
   - Usable/meaningful visuals; Scientist does UI+API EUT for accept
-- **Fix:** Slater-type Z_eff table in `wavefunction.hpp` (fixed, no per-frame invention). Hydrogenic ρ = 2 Z_eff r / n; E = −Z_eff²/(2n²); ⟨r⟩ and rmax scale as 1/Z_eff. Element picker H…O; H₂ forced Z=1. App **0.3.0**; API **0.4.0-api**. Mac land `a89cd86` (no push). `/v0/elements`, `/v0/zeff`, optional `Z=` / `element=` on atomic endpoints and UI drive.
+- **Fix:** Slater-type Z_eff table in `wavefunction.hpp` (fixed, no per-frame invention). Hydrogenic ρ = 2 Z_eff r / n; E = −Z_eff²/(2n²); ⟨r⟩ and rmax scale as 1/Z_eff. Element picker H…O; H₂ forced Z=1. App **0.3.0**; API **0.4.0-api**. `/v0/elements`, `/v0/zeff`, optional `Z=` / `element=` on atomic endpoints and UI drive.
 - **Verify (smoke, not Scientist EUT):** `./build.sh && make api`; `/v0/zeff?Z=6&n=2&l=1`; energy n=1 Z=1 → −0.5; energy n=1 Z=2 → −Z_eff²/2 (He 1s); `/v0/ui/set?mode=atom&Z=8&n=2&l=1&m=0`.
-- **Accept:** pending Scientist EUT.
+- **Accept:** Scientist ACCEPT (physics + UI/API EUT) 2026-09-20 via Alpha.
 
 
 ## CR-005 — Dynamic molecule builder (backlog)
@@ -167,3 +167,16 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 - **Opened:** 2026-09-20 (Scientist via Alpha)
 - **Status:** done
 - **Fix:** Hidden `#probe` JSON (extra WASM evals each sample) only when `?probe=1`. No per-frame `readPixels` in app.js.
+
+## CR-017 — Hartree–Fock orbitals for H–O + H₂ HF
+
+- **Opened:** 2026-09-20 (Richard via Alpha)
+- **Status:** open / implementing
+- **Request:** Replace Slater Z_eff hydrogenic cartoons with real HF/SCF for visualization + API.
+  - Atoms Z=1…8 (n≤3 UI window): RHF closed shells; UHF open shells (policy documented). Basis STO-3G (name in UI/API). Canonical HF MOs as |ψ|²/sign(ψ). Report ε_i and E_HF. Honesty: “Hartree–Fock / STO-3G — not exact multi-e; no correlation.”
+  - H₂: HF BO R-scan; bonding/antibonding from HF MOs; not full CI — say so. Element H-only.
+  - API/drive: method, basis, Z/element, MO index, ε_i, E_HF; UI↔API drive.
+  - Out of scope: CI/CCSD, DFT, heavy Z, CR-005 molecule builder.
+- **Accept bar:** Scientist theory spot-checks + live EUT + API drive.
+- **Land:** Mac; no push unless asked.
+
