@@ -7,7 +7,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml"/>
   <link rel="icon" href="favicon.ico" sizes="any"/>
   <link rel="shortcut icon" href="favicon.ico"/>
-  <link rel="stylesheet" href="style.css?v=0.5.1"/>
+  <link rel="stylesheet" href="style.css?v=0.5.2"/>
 </head>
 <body>
   <header class="top">
@@ -19,7 +19,7 @@
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.5.1</span>
+      <span class="ver">v0.5.2</span>
       <span class="who">Richard · personal</span>
       <span class="api-drive" id="api-drive" hidden>API drive: off</span>
     </div>
@@ -116,7 +116,7 @@
       <div id="mol-panel" hidden>
         <p class="disclaimer honesty" id="mol-honesty">
           <strong>Hartree–Fock / STO-3G — not exact; no correlation; not full CI.</strong>
-          Fixed experimental/textbook geometries. Molecules: H₂O, O₂, CO₂.
+          Fixed experimental/textbook geometries. Molecules: H₂O (C₂v), O₂ (D∞h), CO₂ (linear D∞h).
         </p>
         <h2>Molecule</h2>
         <div id="mol-grid" class="element-grid mol-grid"></div>
@@ -240,7 +240,8 @@
         </p>
         <p id="science-mol-lead">
           Multi-center STO-3G SCF. Closed-shell singlets are RHF; O₂ is UHF
-          triplet (³Σ_g⁻). Molecules: H₂O, O₂, CO₂ (Richard dropped CO₃).
+          triplet (³Σ_g⁻). Molecules: H₂O (C₂v), O₂ (D∞h), <strong>CO₂ linear D∞h</strong>
+          (Richard dropped CO₃).
         </p>
         <p id="science-mol-energy"></p>
         <p class="muted">
@@ -254,10 +255,10 @@
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · molecules · Z_eff legacy · WASM · v0.5.1
+    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · molecules · Z_eff legacy · WASM · v0.5.2
   </footer>
 
-  <script src="hydrogen.js?v=0.5.1"></script>
-  <script src="app.js?v=0.5.1"></script>
+  <script src="hydrogen.js?v=0.5.2"></script>
+  <script src="app.js?v=0.5.2"></script>
 </body>
 </html>

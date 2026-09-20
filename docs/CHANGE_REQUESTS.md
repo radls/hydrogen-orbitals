@@ -30,7 +30,7 @@ Land Mac + box; no push unless asked.
 | CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
 | CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
 | CR-017 | 2026-09-20 | done | `7492c22` | Hartree–Fock / STO-3G for H–O + H₂. Scientist ACCEPT. |
-| CR-018 | 2026-09-20 | done (smoke) | `9d52b54` | Molecules H₂O, O₂, CO₂ under HF/STO-3G (Richard: drop CO₃). ACCEPT pending Scientist EUT. |
+| CR-018 | 2026-09-20 | done | `9d52b54` | Molecules H₂O, O₂, CO₂ under HF/STO-3G (no CO₃). Scientist ACCEPT. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -174,7 +174,7 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 
 - **Opened:** 2026-09-20 (Richard via Alpha)
 - **Closed (smoke):** 2026-09-20
-- **Status:** done. **Scientist ACCEPT** 2026-09-20 via Alpha. Mac `7492c22` (+ `32249b2` docs). **Scientist ACCEPT 2026-09-20 via Alpha.**
+- **Status:** done. **Scientist ACCEPT** 2026-09-20 via Alpha. Mac `7492c22` (+ `32249b2` docs).
 - **Request:** Replace Slater Z_eff hydrogenic cartoons with real HF/SCF for visualization + API.
   - Atoms Z=1…8 (n≤3 UI window): RHF closed shells; UHF open shells (policy documented). Basis STO-3G (name in UI/API). Canonical HF MOs as |ψ|²/sign(ψ). Report ε_i and E_HF. Honesty: “Hartree–Fock / STO-3G — not exact multi-e; no correlation.”
   - H₂: HF BO R-scan; bonding/antibonding from HF MOs; not full CI — say so. Element H-only.
@@ -183,23 +183,24 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 - **Fix:** STO-3G SCF in `src/hf.cpp` (RHF He/Be; UHF Li,B,C,N,O; exact 1s for H). H₂ RHF. Default `method=hf`; `method=zeff` keeps CR-004 cartoons. App **0.4.0**; API **0.5.0-api**. Native tests: H −0.5, He E_HF ≈ −2.8078, Be 2s node, C 2p node, H₂ E(1.4) ≈ −1.117 below 2E(H).
 - **Verify (smoke, not Scientist EUT):** `./build.sh && make test && make api`; `/health` 0.5.0-api; `/v0/energy?method=hf&Z=2`; `/v0/ui/set?mode=atom&method=hf&Z=6&mo=3`.
 - **Accept bar:** Scientist theory spot-checks + live EUT + API drive.
-- **Land:** box local (no push); Mac + box; no push unless asked.
 - **Accept:** Scientist ACCEPT (physics + UI/API EUT) 2026-09-20 via Alpha.
+- **Land:** box local (no push); Mac + box; no push unless asked.
 
 ## CR-018 — Molecules H₂O, O₂, CO₂ (HF/STO-3G)
 
 - **Opened:** 2026-09-20 (Richard via Alpha)
 - **Closed (smoke):** 2026-09-20
-- **Status:** done (smoke). **ACCEPT pending Scientist EUT.** Amend 2026-09-20: Richard dropped CO₃. CR-017 remains Scientist ACCEPT.
+- **Status:** done. **Scientist ACCEPT** 2026-09-20 via Alpha (amend, no CO₃; HEAD pin b4b4256). CR-017 remains Scientist ACCEPT.
 - **Request:** Add fixed-geometry molecules under existing HF/STO-3G (CR-017):
   - H₂O (neutral), O₂ (neutral open-shell UHF), CO₂ (neutral)
   - Canonical HF MOs; ε_i, E_HF, ⟨S²⟩ if UHF; UI molecule picker + API/drive
   - Honesty: HF/STO-3G — not exact; no correlation; not full CI
   - **Amend:** no CO₃ / carbonate (Richard correction)
-- **Fix:** Multi-center STO-3G SCF in `src/hf.cpp` (`MolHF`). H₂O RHF singlet (E ≈ −74.96 Ha); O₂ UHF triplet ⟨S²⟩ ≈ 2.01; CO₂ RHF. App **0.5.1**; API **0.6.1-api**. `/v0/molecules`; `mode=molecule&molecule=h2o|o2|co2` on energy/cloud/slice/shell/psi; UI drive `molecule` + `mo`. `molecule=co3` → 400 JSON. First land (`ae43907`) included CO₃²⁻; amend removes it.
+- **Fix:** Multi-center STO-3G SCF in `src/hf.cpp` (`MolHF`). H₂O RHF singlet (E ≈ −74.96 Ha); O₂ UHF triplet ⟨S²⟩ ≈ 2.01; CO₂ RHF. App **0.5.1** (CO₂ D∞h nit → **0.5.2**); API **0.6.1-api**. `/v0/molecules`; `mode=molecule&molecule=h2o|o2|co2` on energy/cloud/slice/shell/psi; UI drive `molecule` + `mo`. `molecule=co3` → 400 JSON. First land (`ae43907`) included CO₃²⁻; amend removes it.
 - **Geometries (cited in `hf.cpp` + `docs/AI_API.md`):** H₂O Benedict/Gailar/Plyler 1956 r(OH)=0.9572 Å, 104.52°; O₂ Huber/Herzberg r_e=1.20752 Å; CO₂ CCCBDB r(C–O)=1.1621 Å linear.
 - **Out of scope:** CR-005 builder, DFT/CI, geometry opt UI, CO₃
 - **Verify (smoke, not Scientist EUT):** `make test && make api && ./build.sh`; `/health` 0.6.1-api; `/v0/molecules` lists only h2o, o2, co2; `/v0/energy?mode=molecule&molecule=h2o`; `/v0/energy?mode=molecule&molecule=co3` → 400.
 - **Accept bar:** Scientist theory spot-checks + live EUT + API drive.
-- **Land:** box local `dc36be8` (with CO₃, no push); amend drop-CO₃ `7457d1f` (no push); Mac + box; no push unless asked.
+- **Accept:** Scientist ACCEPT (physics + UI/API EUT) 2026-09-20 via Alpha (amend, no CO₃). Optional nit: CO₂ UI strip notes **linear D∞h** (app **0.5.2**).
+- **Land:** Mac `9d52b54` drop-CO₃ (+ docs); CO₂ D∞h nit follow-up; no push unless asked.
 - **Known limitations:** STO-3G / no correlation / not full CI; geometries not HF-optimized; O₂ UHF has mild spin contamination (⟨S²⟩ ≈ 2.01 vs 2).
