@@ -1,6 +1,6 @@
 # Hydrogen orbitals
 
-**Version 0.2.0** — personal project for Richard / radls. Not Lippert.
+**Version 0.2.3** — personal project for Richard / radls. Not Lippert.
 
 A small browser app that evaluates hydrogen **electron orbitals** as the
 probability density **|ψ<sub>nlm</sub>(r,θ,φ)|²**, not Bohr planetary orbits.
@@ -8,8 +8,12 @@ The wavefunction is computed in C++ (closed-form hydrogenic functions) and
 compiled to WebAssembly. A thin JS + WebGL front end draws a 3D point cloud
 or isosurface and a 2D planar slice.
 
-v0.2.0 adds an **H₂ bond** mode: an LCAO illustration of two H 1s orbitals
-approaching to form a σ molecular orbital.
+v0.2.0 added an **H₂ bond** mode: an LCAO illustration of two H 1s orbitals
+approaching to form a σ molecular orbital. v0.2.2 was a usability pass
+(brighter clouds, denser isosurfaces, framing, bonding/antibonding copy).
+**v0.2.3** tunes default cloud density for readability and locks the layout
+height so the plot origin stays centered in the visible viewport. A local
+**AI API** (`./ho-api`, see `docs/AI_API.md`) is available for agents.
 
 ## What it is
 
@@ -84,6 +88,19 @@ Native sanity checks of the closed forms and H₂ LCAO symmetry (no WASM):
 make test
 ```
 
+## Local AI API
+
+A small native HTTP server (`ho-api`) exposes the same C++ core as JSON on
+`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.2.3**;
+the API reports `0.3.0-api`. See **`docs/AI_API.md`** for endpoints, curl
+examples, and the in-browser WASM `cwrap` names.
+
+```bash
+make api          # uses ~/.local/bin/g++ when present (or g++ / Apple clang++)
+./ho-api --port 8787
+curl http://127.0.0.1:8787/health
+```
+
 ## Serve
 
 WASM cannot load from `file://`. From the project directory:
@@ -100,9 +117,11 @@ Then open `http://localhost:8080/`. Switch to **H₂ bond**, press **Play**.
 | --- | --- |
 | `src/wavefunction.hpp` | Closed-form R<sub>nl</sub>, Y<sub>ℓm</sub>, real orbitals, H₂ LCAO |
 | `src/hydrogen.cpp` | WASM exports: eval, cloud sample, isosurface, 2D slice, H₂ sampling |
+| `src/api.cpp` | Native localhost JSON API (`ho-api`, `make api`) |
 | `src/test_native.cpp` | g++ checks (R(0), E_n, signs, σ_g/σ_u symmetry, normalisation) |
+| `docs/AI_API.md` | API endpoints, curl, WASM `cwrap` names |
 | `index.html`, `app.js`, `style.css` | UI (atomic orbitals + H₂ bond mode) |
-| `Makefile`, `build.sh` | `emcc -O3` |
+| `Makefile`, `build.sh` | `emcc -O3` + native `ho-api` |
 
 ## Notes
 
