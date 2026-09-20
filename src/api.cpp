@@ -1,8 +1,8 @@
 // Local JSON HTTP API for the orbital C++ core
-// (CR-003 / CR-009 / CR-010 / CR-011 / CR-004 / CR-017).
+// (CR-003 / CR-009 / CR-010 / CR-011 / CR-004 / CR-017 / CR-018).
 // Binds 127.0.0.1 only. No auth. Single-threaded (sampling uses process-global state).
 // Default method=hf (Hartree–Fock / STO-3G). method=zeff is the legacy hydrogenic
-// Z_eff path. Honesty: "Hartree–Fock / STO-3G — not exact multi-e; no correlation."
+// Z_eff path. Honesty: "Hartree–Fock / STO-3G — not exact; no correlation; not full CI."
 
 #include "wavefunction.hpp"
 #include "hf.hpp"
@@ -52,11 +52,16 @@ int hf_h2_shell(double R, int mo, int square, int grid, float iso_frac, int max_
                 float* out_xyz, float* out_aux);
 void hf_h2_slice(double R, int mo, int square, int plane, int width, int height, double extent,
                  float* out);
+int hf_mol_cloud(int mol, int mo, int square, int npoints, unsigned int seed, float* out_xyz,
+                 float* out_aux);
+int hf_mol_shell(int mol, int mo, int square, int grid, float iso_frac, int max_points,
+                 float* out_xyz, float* out_aux);
+void hf_mol_slice(int mol, int mo, int square, int plane, int width, int height, float* out);
 }
 
 namespace {
 
-constexpr const char* kApiVersion = "0.5.0-api";
+constexpr const char* kApiVersion = "0.6.0-api";
 constexpr const char* kApiName = "hydrogen-orbitals";
 constexpr int kDefaultPort = 8787;
 constexpr int kCloudCap = 2000;
@@ -524,6 +529,30 @@ static int parse_h2_mo(const Query& q) {
   return bonding ? 0 : 1;
 }
 
+static bool want_molecule(const Query& q) {
+  const std::string* mode = qget(q, "mode");
+  if (mode) {
+    if (*mode == "molecule") return true;
+    if (*mode == "atom" || *mode == "h2") return false;
+    throw HttpError{400, "invalid mode (expected atom, h2, or molecule)"};
+  }
+  return qget(q, "molecule") != nullptr;
+}
+
+static int parse_mol_idx(const Query& q) {
+  const std::string* id = qget(q, "molecule");
+  if (!id) throw HttpError{400, "missing parameter molecule"};
+  const int idx = hf::mol_index(id->c_str());
+  if (idx < 0) throw HttpError{400, "unknown molecule (expected h2o, o2, co2, co3)"};
+  return idx;
+}
+
+static int parse_mol_mo(const Query& q, const hf::MolHF& m, int def_homo) {
+  int mo = def_homo ? hf::homo_index_mol(m) : 0;
+  if (qhas(q, "mo")) mo = parse_int(q, "mo");
+  return hf::clamp_mo_mol(m, mo);
+}
+
 static int parse_Z(const Query& q) {
   const std::string* el = qget(q, "element");
   const bool have_z = qhas(q, "Z") && qget(q, "Z");
@@ -606,6 +635,70 @@ static void append_hf_atom_meta(std::string& s, int Z, int mo) {
   s += "\"";
 }
 
+static void append_nuclei_json(std::string& s, const hf::MolHF& m) {
+  s += "\"nuclei\":[";
+  for (int i = 0; i < m.natom; ++i) {
+    if (i) s += ',';
+    const hf::Nucleus& a = m.nuclei[static_cast<size_t>(i)];
+    s += "{\"Z\":";
+    s += std::to_string(a.Z);
+    s += ",\"x\":";
+    append_num(s, a.x);
+    s += ",\"y\":";
+    append_num(s, a.y);
+    s += ",\"z\":";
+    append_num(s, a.z);
+    s += "}";
+  }
+  s += "]";
+}
+
+static void append_hf_mol_meta(std::string& s, const hf::MolHF& m, int mo) {
+  mo = hf::clamp_mo_mol(m, mo);
+  s += "\"mode\":\"molecule\",\"method\":\"hf\",\"basis\":\"STO-3G\",\"molecule\":\"";
+  s += json_escape(m.id);
+  s += "\",\"formula\":\"";
+  s += json_escape(m.formula);
+  s += "\",\"charge\":";
+  s += std::to_string(m.charge);
+  s += ",\"multiplicity\":";
+  s += std::to_string(m.multiplicity);
+  s += ",\"mo\":";
+  s += std::to_string(mo);
+  s += ",\"mo_name\":\"";
+  s += json_escape((mo < static_cast<int>(m.kind.size())) ? hf::mo_kind_name(m.kind[static_cast<size_t>(mo)])
+                                                         : "MO");
+  s += "\",\"eps\":";
+  append_num(s, m.eps[static_cast<size_t>(mo)]);
+  s += ",\"occ\":";
+  append_num(s, m.occ[static_cast<size_t>(mo)]);
+  s += ",\"E_HF\":";
+  append_num(s, m.E);
+  s += ",\"S2\":";
+  append_num(s, m.S2);
+  s += ",\"policy\":\"";
+  s += json_escape(hf::policy_for_mol(m));
+  s += "\",\"uhf\":";
+  s += m.uhf ? "true" : "false";
+  s += ",\"nmo\":";
+  s += std::to_string(m.nmo);
+  s += ",\"n_alpha\":";
+  s += std::to_string(m.n_alpha);
+  s += ",\"n_beta\":";
+  s += std::to_string(m.n_beta);
+  s += ",\"n_elec\":";
+  s += std::to_string(m.n_elec);
+  s += ",\"natom\":";
+  s += std::to_string(m.natom);
+  s += ",\"converged\":";
+  s += m.converged ? "true" : "false";
+  s += ",\"geometry\":\"";
+  s += json_escape(m.geom_cite);
+  s += "\",\"note\":\"";
+  s += json_escape(m.honesty);
+  s += "\"";
+}
+
 static double require_R(const Query& q, bool allow_zero) {
   const double R = parse_double_req(q, "R");
   if (allow_zero) {
@@ -628,15 +721,52 @@ static std::string handle_health() {
 }
 
 static std::string handle_modes() {
-  std::string s = "{\"modes\":[\"atom\",\"h2\"],\"method_default\":\"hf\",\"basis\":\"STO-3G\",";
+  std::string s = "{\"modes\":[\"atom\",\"h2\",\"molecule\"],\"method_default\":\"hf\",\"basis\":\"STO-3G\",";
   s += "\"honesty\":\"";
-  s += json_escape(hf::kHonesty);
+  s += json_escape(hf::kHonestyMol);
   s += "\",\"descriptions\":{";
   s += "\"atom\":\"Default Hartree–Fock / STO-3G MOs for Z=1…8 (H–O). Closed shells RHF; open shells UHF (α MOs). H is exact hydrogenic (one-electron). method=zeff is the legacy Slater Z_eff hydrogenic cartoon. ";
   s += json_escape(hf::kHonesty);
   s += "\",\"h2\":\"Default H₂ RHF/STO-3G under Born–Oppenheimer (H only). Bonding/antibonding = occupied/virtual HF MOs. method=zeff keeps the LCAO 1s cartoon. ";
   s += json_escape(hf::kHonestyH2Long);
+  s += "\",\"molecule\":\"Fixed-geometry HF/STO-3G: H2O (RHF singlet), O2 (UHF triplet), CO2 (RHF singlet), CO3^2- carbonate anion (RHF singlet, charge -2 — not neutral CO3). ";
+  s += json_escape(hf::kHonestyMol);
   s += "\"}}";
+  return s;
+}
+
+static std::string handle_molecules() {
+  std::string s = "{\"molecules\":[";
+  for (int i = 0; i < hf::kNMolecules; ++i) {
+    const hf::MolHF& m = hf::molecule(i);
+    if (i) s += ',';
+    s += "{\"id\":\"";
+    s += json_escape(m.id);
+    s += "\",\"formula\":\"";
+    s += json_escape(m.formula);
+    s += "\",\"formula_unicode\":\"";
+    s += json_escape(m.formula_unicode);
+    s += "\",\"charge\":";
+    s += std::to_string(m.charge);
+    s += ",\"multiplicity\":";
+    s += std::to_string(m.multiplicity);
+    s += ",\"policy\":\"";
+    s += json_escape(hf::policy_for_mol(m));
+    s += "\",\"natom\":";
+    s += std::to_string(m.natom);
+    s += ",\"n_elec\":";
+    s += std::to_string(m.n_elec);
+    s += ",\"nbf\":";
+    s += std::to_string(m.nbf);
+    s += ",\"geometry\":\"";
+    s += json_escape(m.geom_cite);
+    s += "\",\"note\":\"";
+    s += json_escape(m.honesty);
+    s += "\"}";
+  }
+  s += "],\"honesty\":\"";
+  s += json_escape(hf::kHonestyMol);
+  s += "\",\"basis\":\"STO-3G\"}";
   return s;
 }
 
@@ -660,6 +790,8 @@ static std::string handle_hf_info() {
   s += "\"H\":\"exact hydrogenic 1s (one-electron); STO-3G HF E ≈ −0.4666 Ha vs exact −0.5\",";
   s += "\"H2\":\"";
   s += json_escape(hf::kHonestyH2Long);
+  s += "\",\"molecules\":\"H2O RHF singlet; O2 UHF triplet (report ⟨S²⟩); CO2 RHF singlet; CO3^2- carbonate anion (charge -2, not neutral CO3). ";
+  s += json_escape(hf::kHonestyMol);
   s += "\"}";
   return s;
 }
@@ -734,6 +866,20 @@ static std::string handle_orbitals() {
 
 static std::string handle_energy(const Query& q) {
   const std::string method = parse_method(q);
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    parse_basis(q);
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    std::string s = "{";
+    append_hf_mol_meta(s, m, mo);
+    s += ",\"hartree\":";
+    append_num(s, m.E);
+    s += ",\"eV\":";
+    append_num(s, m.E * hydro::kHartreeEV);
+    s += "}";
+    return s;
+  }
   const int Z = parse_Z(q);
   if (method == "hf") {
     parse_basis(q);
@@ -767,6 +913,26 @@ static std::string handle_energy(const Query& q) {
 }
 
 static std::string handle_mos(const Query& q) {
+  if (want_molecule(q)) {
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    std::string s = "{";
+    append_hf_mol_meta(s, m, hf::homo_index_mol(m));
+    s += ",\"mos\":[";
+    for (int i = 0; i < m.nmo; ++i) {
+      if (i) s += ',';
+      s += "{\"mo\":";
+      s += std::to_string(i);
+      s += ",\"name\":\"";
+      s += json_escape(hf::mo_kind_name(m.kind[static_cast<size_t>(i)]));
+      s += "\",\"eps\":";
+      append_num(s, m.eps[static_cast<size_t>(i)]);
+      s += ",\"occ\":";
+      append_num(s, m.occ[static_cast<size_t>(i)]);
+      s += "}";
+    }
+    s += "]}";
+    return s;
+  }
   const int Z = parse_Z(q);
   const hf::AtomHF& a = hf::atom(Z);
   const hydro::Element* e = hydro::element_by_Z(Z);
@@ -801,6 +967,17 @@ static std::string handle_mos(const Query& q) {
 
 static std::string handle_rmax(const Query& q) {
   const std::string method = parse_method(q);
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    std::string s = "{";
+    append_hf_mol_meta(s, m, mo);
+    s += ",\"rmax_a0\":";
+    append_num(s, hf::rmax_mol(m, mo));
+    s += "}";
+    return s;
+  }
   const int Z = parse_Z(q);
   if (method == "hf") {
     const int mo = parse_mo_opt(q, Z, 1);
@@ -847,10 +1024,22 @@ static std::string handle_expect_r(const Query& q) {
 
 static std::string handle_psi(const Query& q) {
   const std::string method = parse_method(q);
-  const int Z = parse_Z(q);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    const double re = hf::psi_mol(m, mo, x, y, z);
+    std::string s = "{\"re\":";
+    append_num(s, re);
+    s += ",\"im\":0,";
+    append_hf_mol_meta(s, m, mo);
+    s += "}";
+    return s;
+  }
+  const int Z = parse_Z(q);
   if (method == "hf") {
     const int mo = parse_mo_opt(q, Z, 1);
     const double re = hf::psi_mo(hf::atom(Z), mo, x, y, z);
@@ -881,11 +1070,24 @@ static std::string handle_psi(const Query& q) {
 
 static std::string handle_density(const Query& q) {
   const std::string method = parse_method(q);
-  const int Z = parse_Z(q);
   const int square = parse_flag_opt(q, "square", 1);
   const double x = parse_double_req(q, "x");
   const double y = parse_double_req(q, "y");
   const double z = parse_double_req(q, "z");
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    const double re = hf::psi_mol(m, mo, x, y, z);
+    const double mag2 = re * re;
+    std::string s = "{\"value\":";
+    append_num(s, square ? mag2 : std::fabs(re));
+    s += ",";
+    append_hf_mol_meta(s, m, mo);
+    s += "}";
+    return s;
+  }
+  const int Z = parse_Z(q);
   if (method == "hf") {
     const int mo = parse_mo_opt(q, Z, 1);
     const double re = hf::psi_mo(hf::atom(Z), mo, x, y, z);
@@ -941,13 +1143,26 @@ static std::string points_json(int count, long long requested, const float* xyz,
 
 static std::string handle_cloud(const Query& q) {
   const std::string method = parse_method(q);
-  const int Z = parse_Z(q);
   const int square = parse_flag_opt(q, "square", 1);
   long long requested = kDefaultNpoints;
   const int npoints = parse_npoints(q, &requested);
   const unsigned int seed = parse_seed_opt(q);
   std::vector<float> xyz(static_cast<size_t>(npoints) * 3);
   std::vector<float> aux(static_cast<size_t>(npoints));
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    const int count = hf_mol_cloud(m.index, mo, square, npoints, seed, xyz.data(), aux.data());
+    std::string s = points_json(count, requested, xyz.data(), aux.data());
+    s += ",";
+    append_hf_mol_meta(s, m, mo);
+    s += ",";
+    append_nuclei_json(s, m);
+    s += "}";
+    return s;
+  }
+  const int Z = parse_Z(q);
   if (method == "hf") {
     const int mo = parse_mo_opt(q, Z, 1);
     const int count = hf_atom_cloud(Z, mo, square, npoints, seed, xyz.data(), aux.data());
@@ -1142,12 +1357,24 @@ static std::string slice_json(int width, int height, float absmax, const float* 
 
 static std::string handle_slice(const Query& q) {
   const std::string method = parse_method(q);
-  const int Z = parse_Z(q);
   const int square = parse_flag_opt(q, "square", 1);
   const int plane = parse_plane(q);
   const int width = parse_dim(q, "width", 64);
   const int height = parse_dim(q, "height", 64);
   std::vector<float> values(static_cast<size_t>(width) * static_cast<size_t>(height));
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    hf_mol_slice(m.index, mo, square, plane, width, height, values.data());
+    std::string s = slice_json(width, height, hydro_last_absmax(), values.data());
+    s.pop_back();
+    s += ",";
+    append_hf_mol_meta(s, m, mo);
+    s += "}";
+    return s;
+  }
+  const int Z = parse_Z(q);
   if (method == "hf") {
     const int mo = parse_mo_opt(q, Z, 1);
     hf_atom_slice(Z, mo, square, plane, width, height, values.data());
@@ -1175,7 +1402,6 @@ static std::string handle_slice(const Query& q) {
 
 static std::string handle_shell(const Query& q) {
   const std::string method = parse_method(q);
-  const int Z = parse_Z(q);
   const int square = parse_flag_opt(q, "square", 1);
   const int grid = parse_grid(q);
   const float iso = parse_iso_frac(q);
@@ -1183,6 +1409,21 @@ static std::string handle_shell(const Query& q) {
   const int max_points = parse_max_points(q, &requested);
   std::vector<float> xyz(static_cast<size_t>(max_points) * 3);
   std::vector<float> aux(static_cast<size_t>(max_points));
+  if (want_molecule(q)) {
+    if (method != "hf") throw HttpError{400, "molecules are HF/STO-3G only (method=hf)"};
+    const hf::MolHF& m = hf::molecule(parse_mol_idx(q));
+    const int mo = parse_mol_mo(q, m, 1);
+    const int count =
+        hf_mol_shell(m.index, mo, square, grid, iso, max_points, xyz.data(), aux.data());
+    std::string s = points_json(count, requested, xyz.data(), aux.data());
+    s += ",";
+    append_hf_mol_meta(s, m, mo);
+    s += ",";
+    append_nuclei_json(s, m);
+    s += "}";
+    return s;
+  }
+  const int Z = parse_Z(q);
   if (method == "hf") {
     const int mo = parse_mo_opt(q, Z, 1);
     const int count =
@@ -1262,6 +1503,7 @@ struct UiState {
   std::string mode = "atom";
   std::string method = "hf";
   std::string basis = "sto-3g";
+  std::string molecule = "h2o";
   int Z = 1;
   int n = 2;
   int l = 1;
@@ -1286,15 +1528,36 @@ static bool g_reset_camera_served = false;
 static void append_ui_fields(std::string& s, const UiState& u) {
   const hydro::Element* e = hydro::element_by_Z(u.Z);
   const double zeff = hydro::zeff_for(u.Z, u.n, u.l);
-  const hf::AtomHF& a = hf::atom(u.Z);
-  const int mo = hf::clamp_mo(a, u.mo);
+  int mo = u.mo;
+  double E = 0.0, eps = 0.0;
+  int charge = 0, mult = 1;
+  if (u.mode == "molecule") {
+    const int idx = hf::mol_index(u.molecule.c_str());
+    const hf::MolHF& m = hf::molecule(idx < 0 ? 0 : idx);
+    mo = hf::clamp_mo_mol(m, u.mo);
+    E = m.E;
+    eps = m.eps[static_cast<size_t>(mo)];
+    charge = m.charge;
+    mult = m.multiplicity;
+  } else {
+    const hf::AtomHF& a = hf::atom(u.Z);
+    mo = hf::clamp_mo(a, u.mo);
+    E = a.E;
+    eps = a.eps[static_cast<size_t>(mo)];
+  }
   s += "\"mode\":\"";
   s += json_escape(u.mode);
   s += "\",\"method\":\"";
   s += json_escape(u.method);
   s += "\",\"basis\":\"";
   s += json_escape(u.basis);
-  s += "\",\"Z\":";
+  s += "\",\"molecule\":\"";
+  s += json_escape(u.molecule);
+  s += "\",\"charge\":";
+  s += std::to_string(charge);
+  s += ",\"multiplicity\":";
+  s += std::to_string(mult);
+  s += ",\"Z\":";
   s += std::to_string(u.Z);
   s += ",\"element\":\"";
   s += json_escape(e ? e->symbol : "H");
@@ -1309,9 +1572,9 @@ static void append_ui_fields(std::string& s, const UiState& u) {
   s += ",\"mo\":";
   s += std::to_string(mo);
   s += ",\"E_HF\":";
-  append_num(s, a.E);
+  append_num(s, E);
   s += ",\"eps\":";
-  append_num(s, a.eps[static_cast<size_t>(mo)]);
+  append_num(s, eps);
   s += ",\"real\":";
   s += std::to_string(u.real);
   s += ",\"bonding\":";
@@ -1368,8 +1631,17 @@ static std::string handle_ui_set(const Query& q) {
   bool any = false;
 
   if (const std::string* v = qget(q, "mode")) {
-    if (*v != "atom" && *v != "h2") throw HttpError{400, "invalid mode (expected atom or h2)"};
+    if (*v != "atom" && *v != "h2" && *v != "molecule") {
+      throw HttpError{400, "invalid mode (expected atom, h2, or molecule)"};
+    }
     next.mode = *v;
+    any = true;
+  }
+  if (const std::string* v = qget(q, "molecule")) {
+    const int idx = hf::mol_index(v->c_str());
+    if (idx < 0) throw HttpError{400, "unknown molecule (expected h2o, o2, co2, co3)"};
+    next.molecule = hf::mol_id_at(idx);
+    if (!qget(q, "mode")) next.mode = "molecule";
     any = true;
   }
   if (qhas(q, "method")) {
@@ -1456,13 +1728,21 @@ static std::string handle_ui_set(const Query& q) {
 
   clamp_ui_nlm(next);
   if (next.mode == "h2") next.Z = 1;  // H₂ is H-only (Z=1)
+  if (next.mode == "molecule") next.method = "hf";
   if (!hydro::valid_Z(next.Z)) next.Z = 1;
   if (!hydro::valid_nlm(next.n, next.l, next.m)) {
     throw HttpError{400, "invalid n,l,m"};
   }
   if (next.method != "hf" && next.method != "zeff") next.method = "hf";
   next.basis = "sto-3g";
-  {
+  if (hf::mol_index(next.molecule.c_str()) < 0) next.molecule = "h2o";
+  if (next.mode == "molecule") {
+    const hf::MolHF& m = hf::molecule(hf::mol_index(next.molecule.c_str()));
+    if (!qhas(q, "mo") && qget(q, "molecule")) {
+      next.mo = hf::homo_index_mol(m);
+    }
+    next.mo = hf::clamp_mo_mol(m, next.mo);
+  } else {
     const hf::AtomHF& a = hf::atom(next.Z);
     if (!qhas(q, "mo") && (qhas(q, "Z") || qget(q, "element"))) {
       next.mo = hf::homo_index(a);
@@ -1500,6 +1780,7 @@ static std::string dispatch(const std::string& method, const std::string& path, 
   }
   if (path == "/health") return handle_health();
   if (path == "/v0/modes") return handle_modes();
+  if (path == "/v0/molecules") return handle_molecules();
   if (path == "/v0/orbitals") return handle_orbitals();
   if (path == "/v0/elements") return handle_elements();
   if (path == "/v0/hf/info" || path == "/v0/hf") return handle_hf_info();

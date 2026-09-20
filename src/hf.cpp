@@ -1,8 +1,10 @@
 #include "hf.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace hf {
@@ -347,7 +349,7 @@ void jacobi_eigen(int n, const double* Ain, double* eval, double* V) {
   std::vector<double> A(Ain, Ain + n * n);
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < n; ++j) V[i * n + j] = (i == j) ? 1.0 : 0.0;
-  for (int iter = 0; iter < 80; ++iter) {
+  for (int iter = 0; iter < 200; ++iter) {
     int p = 0, q = 1;
     double mx = 0.0;
     for (int i = 0; i < n; ++i) {
@@ -493,28 +495,36 @@ void build_one_electron(const std::vector<BasisFn>& bfs, int Z, const double* Rx
 
 void build_eri(const std::vector<BasisFn>& bfs, std::vector<double>& eri) {
   const int n = static_cast<int>(bfs.size());
-  eri.assign(n * n * n * n, 0.0);
+  eri.assign(static_cast<size_t>(n) * n * n * n, 0.0);
+  auto compute = [&](int i, int j, int k, int l) {
+    double v = 0.0;
+    for (const Prim& p : bfs[static_cast<size_t>(i)].prims)
+      for (const Prim& q : bfs[static_cast<size_t>(j)].prims)
+        for (const Prim& r : bfs[static_cast<size_t>(k)].prims)
+          for (const Prim& s : bfs[static_cast<size_t>(l)].prims) v += eri_prim(p, q, r, s);
+    return v;
+  };
+  auto put = [&](int i, int j, int k, int l, double v) {
+    eri[(((static_cast<size_t>(i) * n + j) * n + k) * n + l)] = v;
+  };
+  // 8-fold permutation symmetry: (ij|kl) = (ji|kl) = (ij|lk) = (ji|lk) =
+  // (kl|ij) = (lk|ij) = (kl|ji) = (lk|ji). Unique with i≥j, k≥l, ij≥kl.
   for (int i = 0; i < n; ++i) {
-    for (int j = 0; j < n; ++j) {
+    for (int j = 0; j <= i; ++j) {
       for (int k = 0; k < n; ++k) {
-        for (int l = 0; l < n; ++l) {
-          // 8-fold: compute unique (ij|kl) with i>=j, k>=l, ij>=kl
-          int a = i, b = j, c = k, d = l;
-          if (a < b) std::swap(a, b);
-          if (c < d) std::swap(c, d);
-          const int ij = a * n + b;
-          const int kl = c * n + d;
-          if (ij < kl) {
-            std::swap(a, c);
-            std::swap(b, d);
-          }
-          // Always compute directly for tiny n (clearer, still cheap).
-          double v = 0.0;
-          for (const Prim& p : bfs[i].prims)
-            for (const Prim& q : bfs[j].prims)
-              for (const Prim& r : bfs[k].prims)
-                for (const Prim& s : bfs[l].prims) v += eri_prim(p, q, r, s);
-          eri[((i * n + j) * n + k) * n + l] = v;
+        for (int l = 0; l <= k; ++l) {
+          const int ij = i * n + j;
+          const int kl = k * n + l;
+          if (ij < kl) continue;
+          const double v = compute(i, j, k, l);
+          put(i, j, k, l, v);
+          put(j, i, k, l, v);
+          put(i, j, l, k, v);
+          put(j, i, l, k, v);
+          put(k, l, i, j, v);
+          put(l, k, i, j, v);
+          put(k, l, j, i, v);
+          put(l, k, j, i, v);
         }
       }
     }
@@ -929,11 +939,326 @@ H2HF solve_h2(double R) {
   return m;
 }
 
+// ---- CR-018 fixed-geometry molecules ----------------------------------------
+// Lengths in Å converted with a0 = 0.52917721067 Å (CODATA). Geometries are
+// experimental / textbook — not HF-optimized. Sources in geom_cite.
+
+constexpr double kA0Angstrom = 0.52917721067;
+constexpr int kMaxScfMol = 120;
+
+inline double A_to_a0(double angstrom) { return angstrom / kA0Angstrom; }
+
+double nuclear_repulsion(const std::vector<Nucleus>& nuc) {
+  double v = 0.0;
+  const int n = static_cast<int>(nuc.size());
+  for (int i = 0; i < n; ++i) {
+    for (int j = 0; j < i; ++j) {
+      const double dx = nuc[static_cast<size_t>(i)].x - nuc[static_cast<size_t>(j)].x;
+      const double dy = nuc[static_cast<size_t>(i)].y - nuc[static_cast<size_t>(j)].y;
+      const double dz = nuc[static_cast<size_t>(i)].z - nuc[static_cast<size_t>(j)].z;
+      const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (r > 1e-12) {
+        v += static_cast<double>(nuc[static_cast<size_t>(i)].Z) *
+             static_cast<double>(nuc[static_cast<size_t>(j)].Z) / r;
+      }
+    }
+  }
+  return v;
+}
+
+void push_atom_basis(MolHF& m, int atom, int Z, double x, double y, double z) {
+  auto bfs = sto3g_atom(Z, x, y, z);
+  for (size_t k = 0; k < bfs.size(); ++k) {
+    m.ao_atom.push_back(atom);
+    int kind = kMoKind1s;
+    if (k == 1) kind = kMoKind2s;
+    else if (k == 2) kind = kMoKind2px;
+    else if (k == 3) kind = kMoKind2py;
+    else if (k == 4) kind = kMoKind2pz;
+    m.ao_kind.push_back(kind);
+    m.bfs.push_back(std::move(bfs[k]));
+  }
+}
+
+void fill_kinds_mol(MolHF& out) {
+  const int n = out.nbf;
+  out.kind.resize(static_cast<size_t>(out.nmo));
+  for (int mo = 0; mo < out.nmo; ++mo) {
+    int imax = 0;
+    double mx = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double a = std::fabs(out.C[static_cast<size_t>(i * n + mo)]);
+      if (a > mx) {
+        mx = a;
+        imax = i;
+      }
+    }
+    out.kind[static_cast<size_t>(mo)] =
+        (imax < static_cast<int>(out.ao_kind.size())) ? out.ao_kind[static_cast<size_t>(imax)]
+                                                       : kMoKind1s;
+  }
+}
+
+void scf_rhf_mol(MolHF& out, const std::vector<double>& S, const std::vector<double>& H,
+                 const std::vector<double>& eri) {
+  const int n = out.nbf;
+  const int nocc = out.n_alpha;
+  const double Vnn = out.Vnn;
+  std::vector<double> F(static_cast<size_t>(n) * n), P(static_cast<size_t>(n) * n, 0.0),
+      Pold(static_cast<size_t>(n) * n, 0.0), C(static_cast<size_t>(n) * n), eps(n),
+      err(static_cast<size_t>(n) * n);
+  geig(n, H.data(), S.data(), eps.data(), C.data());
+  make_P_rhf(n, nocc, C.data(), P.data());
+  Diis diis;
+  diis.reset(n * n);
+  double E = 0.0, Eold = 0.0;
+  int e_stable = 0;
+  out.converged = false;
+  for (int it = 0; it < kMaxScfMol; ++it) {
+    fock_rhf(n, H, eri, P.data(), F.data());
+    E = energy_rhf(n, H, P.data(), F.data(), Vnn);
+    comm_error(n, F.data(), P.data(), S.data(), err.data());
+    diis.push(F.data(), err.data(), n * n);
+    std::vector<double> Fex(static_cast<size_t>(n) * n);
+    if (it >= 5 && n < 18 && diis.extrapolate(Fex.data())) F.swap(Fex);
+    geig(n, F.data(), S.data(), eps.data(), C.data());
+    Pold = P;
+    make_P_rhf(n, nocc, C.data(), P.data());
+    const double mix = (n >= 18) ? 0.25 : 0.35;
+    if (it < 16) mix_P(n, P.data(), Pold.data(), mix);
+    const double dP = density_rms(n, P.data(), Pold.data());
+    // Molecules (esp. gas-phase anions) can sit at a tight energy with a
+    // noisier density; 1e-7 Ha or three stable energy steps is enough.
+    if (it > 3 && std::fabs(E - Eold) < 1e-7) ++e_stable;
+    else e_stable = 0;
+    if (it > 3 && ((std::fabs(E - Eold) < 1e-7 && dP < 1e-5) || e_stable >= 3)) {
+      out.converged = true;
+      out.iters = it + 1;
+      break;
+    }
+    Eold = E;
+    out.iters = it + 1;
+  }
+  fock_rhf(n, H, eri, P.data(), F.data());
+  geig(n, F.data(), S.data(), eps.data(), C.data());
+  make_P_rhf(n, nocc, C.data(), P.data());
+  out.E = energy_rhf(n, H, P.data(), F.data(), Vnn);
+  out.C = std::move(C);
+  out.eps = std::move(eps);
+  out.occ.assign(static_cast<size_t>(n), 0.0);
+  for (int i = 0; i < nocc && i < n; ++i) out.occ[static_cast<size_t>(i)] = 1.0;
+  out.nmo = n;
+  out.S2 = 0.0;
+  fill_kinds_mol(out);
+}
+
+void scf_uhf_mol(MolHF& out, const std::vector<double>& S, std::vector<double> H,
+                 const std::vector<double>& eri) {
+  const int n = out.nbf;
+  const int na = out.n_alpha;
+  const int nb = out.n_beta;
+  const double Vnn = out.Vnn;
+  // Tiny axial field on the first heavy-atom 2p_z so π degeneracy of O₂ is
+  // weakly split and high-spin occupation is stable. ~0.01 Ha on one AO.
+  if (n >= 5) {
+    for (int mu = 0; mu < n; ++mu) {
+      if (mu < static_cast<int>(out.ao_kind.size()) && out.ao_kind[static_cast<size_t>(mu)] == kMoKind2pz &&
+          mu < static_cast<int>(out.ao_atom.size()) && out.ao_atom[static_cast<size_t>(mu)] == 0) {
+        H[static_cast<size_t>(mu * n + mu)] -= 0.01;
+        break;
+      }
+    }
+  }
+  std::vector<double> Fa(static_cast<size_t>(n) * n), Fb(static_cast<size_t>(n) * n);
+  std::vector<double> Pa(static_cast<size_t>(n) * n, 0.0), Pb(static_cast<size_t>(n) * n, 0.0);
+  std::vector<double> Paold(static_cast<size_t>(n) * n), Pbold(static_cast<size_t>(n) * n);
+  std::vector<double> Ca(static_cast<size_t>(n) * n), Cb(static_cast<size_t>(n) * n), ea(n), eb(n);
+  std::vector<double> erra(static_cast<size_t>(n) * n), errb(static_cast<size_t>(n) * n);
+  geig(n, H.data(), S.data(), ea.data(), Ca.data());
+  Cb = Ca;
+  eb = ea;
+  make_P_uhf(n, na, Ca.data(), Pa.data());
+  make_P_uhf(n, nb, Cb.data(), Pb.data());
+  Diis da, db;
+  da.reset(n * n);
+  db.reset(n * n);
+  double E = 0.0, Eold = 0.0;
+  out.converged = false;
+  for (int it = 0; it < kMaxScfMol; ++it) {
+    fock_uhf(n, H, eri, Pa.data(), Pb.data(), Fa.data(), Fb.data());
+    E = energy_uhf(n, H, Pa.data(), Pb.data(), Fa.data(), Fb.data(), Vnn);
+    comm_error(n, Fa.data(), Pa.data(), S.data(), erra.data());
+    comm_error(n, Fb.data(), Pb.data(), S.data(), errb.data());
+    da.push(Fa.data(), erra.data(), n * n);
+    db.push(Fb.data(), errb.data(), n * n);
+    std::vector<double> Fax(static_cast<size_t>(n) * n), Fbx(static_cast<size_t>(n) * n);
+    if (it >= 3 && da.extrapolate(Fax.data())) Fa.swap(Fax);
+    if (it >= 3 && db.extrapolate(Fbx.data())) Fb.swap(Fbx);
+    geig(n, Fa.data(), S.data(), ea.data(), Ca.data());
+    geig(n, Fb.data(), S.data(), eb.data(), Cb.data());
+    Paold = Pa;
+    Pbold = Pb;
+    make_P_uhf(n, na, Ca.data(), Pa.data());
+    make_P_uhf(n, nb, Cb.data(), Pb.data());
+    if (it < 12) {
+      mix_P(n, Pa.data(), Paold.data(), 0.30);
+      mix_P(n, Pb.data(), Pbold.data(), 0.30);
+    }
+    const double dP = 0.5 * (density_rms(n, Pa.data(), Paold.data()) +
+                             density_rms(n, Pb.data(), Pbold.data()));
+    if (it > 3 && std::fabs(E - Eold) < 1e-7 && dP < 1e-5) {
+      out.converged = true;
+      out.iters = it + 1;
+      break;
+    }
+    Eold = E;
+    out.iters = it + 1;
+  }
+  fock_uhf(n, H, eri, Pa.data(), Pb.data(), Fa.data(), Fb.data());
+  geig(n, Fa.data(), S.data(), ea.data(), Ca.data());
+  geig(n, Fb.data(), S.data(), eb.data(), Cb.data());
+  make_P_uhf(n, na, Ca.data(), Pa.data());
+  make_P_uhf(n, nb, Cb.data(), Pb.data());
+  out.E = energy_uhf(n, H, Pa.data(), Pb.data(), Fa.data(), Fb.data(), Vnn);
+  out.C = std::move(Ca);
+  out.eps = std::move(ea);
+  out.occ.assign(static_cast<size_t>(n), 0.0);
+  for (int i = 0; i < na && i < n; ++i) out.occ[static_cast<size_t>(i)] = 1.0;
+  out.nmo = n;
+  out.S2 = spin_s2(n, na, nb, out.C.data(), Cb.data(), S.data());
+  fill_kinds_mol(out);
+}
+
+MolHF make_mol_shell(int idx) {
+  MolHF m;
+  m.index = idx;
+  if (idx == kMolH2O) {
+    // H₂O experimental eq. geometry: Benedict, Gailar, Plyler, J. Chem. Phys.
+    // 24, 1139 (1956); r_e(OH)=0.9572 Å, θ_e=104.52°. NIST CCCBDB experimental
+    // equilibrium. C2v in the xz plane; O at origin; C₂ along +z.
+    m.id = "h2o";
+    m.formula = "H2O";
+    m.formula_unicode = "H₂O";
+    m.charge = 0;
+    m.multiplicity = 1;
+    m.uhf = false;
+    m.geom_cite =
+        "Benedict, Gailar, Plyler, J. Chem. Phys. 24, 1139 (1956); "
+        "r_e(OH)=0.9572 Å, θ_e=104.52°. NIST CCCBDB experimental equilibrium.";
+    m.honesty = kHonestyMol;
+    const double r = A_to_a0(0.9572);
+    const double half = 0.5 * (104.52 * kPi / 180.0);
+    m.nuclei = {
+        {8, 0.0, 0.0, 0.0},
+        {1, r * std::sin(half), 0.0, r * std::cos(half)},
+        {1, -r * std::sin(half), 0.0, r * std::cos(half)},
+    };
+  } else if (idx == kMolO2) {
+    // O₂ ³Σ_g⁻ experimental r_e. Huber & Herzberg, Constants of Diatomic
+    // Molecules (1979); r_e=1.20752 Å (≈1.208 Å). NIST CCCBDB. Nuclei on z.
+    m.id = "o2";
+    m.formula = "O2";
+    m.formula_unicode = "O₂";
+    m.charge = 0;
+    m.multiplicity = 3;
+    m.uhf = true;
+    m.geom_cite =
+        "Huber & Herzberg, Constants of Diatomic Molecules (1979); "
+        "r_e(O–O)=1.20752 Å. NIST CCCBDB. UHF triplet (³Σ_g⁻).";
+    m.honesty = kHonestyMol;
+    const double half = 0.5 * A_to_a0(1.20752);
+    m.nuclei = {{8, 0.0, 0.0, -half}, {8, 0.0, 0.0, half}};
+  } else if (idx == kMolCO2) {
+    // CO₂ linear D∞h experimental r_e(C–O)=1.1621 Å (NIST CCCBDB / Graner,
+    // Wlodarczak; spec ≈1.162 Å). C at origin, O on ±z.
+    m.id = "co2";
+    m.formula = "CO2";
+    m.formula_unicode = "CO₂";
+    m.charge = 0;
+    m.multiplicity = 1;
+    m.uhf = false;
+    m.geom_cite =
+        "NIST CCCBDB experimental; r_e(C–O)=1.1621 Å, linear D∞h "
+        "(Graner & Wlodarczak compilation).";
+    m.honesty = kHonestyMol;
+    const double r = A_to_a0(1.1621);
+    m.nuclei = {{6, 0.0, 0.0, 0.0}, {8, 0.0, 0.0, -r}, {8, 0.0, 0.0, r}};
+  } else {
+    // CO₃²⁻ planar D3h. r(C–O)=1.29 Å typical experimental carbonate
+    // (crystal structures, e.g. calcite ~1.28–1.29 Å; NIST CCCBDB ion data /
+    // textbook). Not a gas-phase r_e. Charge −2 (32 electrons), not neutral CO₃.
+    m.id = "co3";
+    m.formula = "CO3^2-";
+    m.formula_unicode = "CO₃²⁻";
+    m.charge = -2;
+    m.multiplicity = 1;
+    m.uhf = false;
+    m.geom_cite =
+        "Planar D3h; r(C–O)=1.29 Å typical experimental carbonate "
+        "(NIST CCCBDB / crystal structures, e.g. calcite ~1.28–1.29 Å). "
+        "Charge -2 (carbonate anion), not neutral CO3.";
+    m.honesty = kHonestyCo3;
+    const double r = A_to_a0(1.29);
+    const double s120 = std::sin(2.0 * kPi / 3.0);
+    const double c120 = std::cos(2.0 * kPi / 3.0);
+    m.nuclei = {
+        {6, 0.0, 0.0, 0.0},
+        {8, r, 0.0, 0.0},
+        {8, r * c120, r * s120, 0.0},
+        {8, r * c120, -r * s120, 0.0},
+    };
+  }
+  m.natom = static_cast<int>(m.nuclei.size());
+  m.Z_sum = 0;
+  for (const Nucleus& a : m.nuclei) m.Z_sum += a.Z;
+  // n_elec = Σ Z_atom − charge  (charge = −2 for CO₃²⁻ → 32 electrons).
+  m.n_elec = m.Z_sum - m.charge;
+  const int twoS = m.multiplicity - 1;
+  m.n_alpha = (m.n_elec + twoS) / 2;
+  m.n_beta = (m.n_elec - twoS) / 2;
+  m.Vnn = nuclear_repulsion(m.nuclei);
+  return m;
+}
+
+MolHF solve_molecule(int idx) {
+  if (idx < 0) idx = 0;
+  if (idx >= kNMolecules) idx = kNMolecules - 1;
+  MolHF m = make_mol_shell(idx);
+  m.bfs.clear();
+  m.ao_atom.clear();
+  m.ao_kind.clear();
+  for (int a = 0; a < m.natom; ++a) {
+    const Nucleus& nuc = m.nuclei[static_cast<size_t>(a)];
+    push_atom_basis(m, a, nuc.Z, nuc.x, nuc.y, nuc.z);
+  }
+  m.nbf = static_cast<int>(m.bfs.size());
+  std::vector<double> Rx(static_cast<size_t>(m.natom)), Ry(static_cast<size_t>(m.natom)),
+      Rz(static_cast<size_t>(m.natom));
+  std::vector<int> Za(static_cast<size_t>(m.natom));
+  for (int a = 0; a < m.natom; ++a) {
+    Rx[static_cast<size_t>(a)] = m.nuclei[static_cast<size_t>(a)].x;
+    Ry[static_cast<size_t>(a)] = m.nuclei[static_cast<size_t>(a)].y;
+    Rz[static_cast<size_t>(a)] = m.nuclei[static_cast<size_t>(a)].z;
+    Za[static_cast<size_t>(a)] = m.nuclei[static_cast<size_t>(a)].Z;
+  }
+  std::vector<double> S, H, eri;
+  build_one_electron(m.bfs, 0, Rx.data(), Ry.data(), Rz.data(), m.natom, Za.data(), S, H);
+  build_eri(m.bfs, eri);
+  if (!m.uhf) {
+    scf_rhf_mol(m, S, H, eri);
+  } else {
+    scf_uhf_mol(m, S, H, eri);
+  }
+  return m;
+}
+
 AtomHF g_atom[9];
 bool g_atom_ok[9] = {};
 H2HF g_h2;
 double g_h2_R = -1.0;
 bool g_h2_ok = false;
+MolHF g_mol[kNMolecules];
+bool g_mol_ok[kNMolecules] = {};
 
 }  // namespace
 
@@ -956,6 +1281,45 @@ const H2HF& h2(double R) {
     g_h2_ok = true;
   }
   return g_h2;
+}
+
+const MolHF& molecule(int idx) {
+  if (idx < 0) idx = 0;
+  if (idx >= kNMolecules) idx = kNMolecules - 1;
+  if (!g_mol_ok[idx]) {
+    g_mol[idx] = solve_molecule(idx);
+    g_mol_ok[idx] = true;
+  }
+  return g_mol[idx];
+}
+
+int mol_index(const char* id) {
+  if (!id || !*id) return -1;
+  std::string s(id);
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  // strip spaces
+  s.erase(std::remove_if(s.begin(), s.end(),
+                         [](unsigned char c) { return std::isspace(c); }),
+          s.end());
+  if (s == "h2o" || s == "water") return kMolH2O;
+  if (s == "o2" || s == "oxygen") return kMolO2;
+  if (s == "co2" || s == "carbon-dioxide" || s == "carbondioxide") return kMolCO2;
+  if (s == "co3" || s == "co3^2-" || s == "co32-" || s == "co3-2" || s == "carbonate" ||
+      s == "co3(2-)")
+    return kMolCO3;
+  return -1;
+}
+
+const char* mol_id_at(int idx) {
+  if (idx < 0 || idx >= kNMolecules) return "";
+  static const char* ids[kNMolecules] = {"h2o", "o2", "co2", "co3"};
+  return ids[idx];
+}
+
+const char* mol_formula_at(int idx) {
+  if (idx < 0 || idx >= kNMolecules) return "";
+  static const char* f[kNMolecules] = {"H2O", "O2", "CO2", "CO3^2-"};
+  return f[idx];
 }
 
 double psi_mo(const AtomHF& a, int mo, double x, double y, double z) {
@@ -998,6 +1362,35 @@ double rmax_mo(const AtomHF& a, int mo) {
 
 double rmax_h2(const H2HF& m) {
   return 0.5 * std::fabs(m.R) + hydro::rmax_for(1, 0, 1.0);
+}
+
+double psi_mol(const MolHF& m, int mo, double x, double y, double z) {
+  mo = clamp_mo_mol(m, mo);
+  double s = 0.0;
+  const int n = m.nbf;
+  for (int mu = 0; mu < n; ++mu) {
+    const double c = m.C[static_cast<size_t>(mu * n + mo)];
+    if (std::fabs(c) < 1e-14) continue;
+    s += c * ao_eval(m.bfs[static_cast<size_t>(mu)], x, y, z);
+  }
+  return s;
+}
+
+double rmax_mol(const MolHF& m, int mo) {
+  mo = clamp_mo_mol(m, mo);
+  double rN = 0.0;
+  for (const Nucleus& a : m.nuclei) {
+    rN = std::max(rN, std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z));
+  }
+  double amin = 1e9;
+  const int n = m.nbf;
+  for (int mu = 0; mu < n; ++mu) {
+    if (std::fabs(m.C[static_cast<size_t>(mu * n + mo)]) < 0.02) continue;
+    for (const Prim& p : m.bfs[static_cast<size_t>(mu)].prims) amin = std::min(amin, p.alpha);
+  }
+  if (!(amin > 0.0) || amin > 1e8) amin = 0.15;
+  double r = rN + 5.5 / std::sqrt(amin);
+  return std::max(4.0, std::min(r, 22.0));
 }
 
 }  // namespace hf

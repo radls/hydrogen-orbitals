@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orbitals v0.4.0 — build the WASM module with emcc -O3 (HF/STO-3G + Z_eff).
+# Orbitals v0.5.0 — build the WASM module with emcc -O3 (HF/STO-3G + molecules).
 set -euo pipefail
 
 if ! command -v emcc >/dev/null 2>&1; then

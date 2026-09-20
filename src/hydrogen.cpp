@@ -796,6 +796,219 @@ KEEP int hf_h2_shell(double R, int mo, int square, int grid, float iso_frac, int
   return filled;
 }
 
+KEEP int hf_mol_n(void) { return hf::kNMolecules; }
+KEEP int hf_mol_nmo(int mol) { return hf::molecule(mol).nmo; }
+KEEP int hf_mol_nbf(int mol) { return hf::molecule(mol).nbf; }
+KEEP int hf_mol_uhf(int mol) { return hf::molecule(mol).uhf ? 1 : 0; }
+KEEP int hf_mol_converged(int mol) { return hf::molecule(mol).converged ? 1 : 0; }
+KEEP int hf_mol_homo(int mol) { return hf::homo_index_mol(hf::molecule(mol)); }
+KEEP int hf_mol_kind(int mol, int mo) {
+  const hf::MolHF& m = hf::molecule(mol);
+  mo = hf::clamp_mo_mol(m, mo);
+  if (mo < static_cast<int>(m.kind.size())) return m.kind[static_cast<size_t>(mo)];
+  return 0;
+}
+KEEP int hf_mol_na(int mol) { return hf::molecule(mol).n_alpha; }
+KEEP int hf_mol_nb(int mol) { return hf::molecule(mol).n_beta; }
+KEEP int hf_mol_nelec(int mol) { return hf::molecule(mol).n_elec; }
+KEEP int hf_mol_charge(int mol) { return hf::molecule(mol).charge; }
+KEEP int hf_mol_mult(int mol) { return hf::molecule(mol).multiplicity; }
+KEEP int hf_mol_natom(int mol) { return hf::molecule(mol).natom; }
+KEEP int hf_mol_nZ(int mol, int i) {
+  const hf::MolHF& m = hf::molecule(mol);
+  if (i < 0 || i >= m.natom) return 0;
+  return m.nuclei[static_cast<size_t>(i)].Z;
+}
+KEEP double hf_mol_nx(int mol, int i) {
+  const hf::MolHF& m = hf::molecule(mol);
+  if (i < 0 || i >= m.natom) return 0.0;
+  return m.nuclei[static_cast<size_t>(i)].x;
+}
+KEEP double hf_mol_ny(int mol, int i) {
+  const hf::MolHF& m = hf::molecule(mol);
+  if (i < 0 || i >= m.natom) return 0.0;
+  return m.nuclei[static_cast<size_t>(i)].y;
+}
+KEEP double hf_mol_nz(int mol, int i) {
+  const hf::MolHF& m = hf::molecule(mol);
+  if (i < 0 || i >= m.natom) return 0.0;
+  return m.nuclei[static_cast<size_t>(i)].z;
+}
+KEEP double hf_mol_energy(int mol) { return hf::molecule(mol).E; }
+KEEP double hf_mol_s2(int mol) { return hf::molecule(mol).S2; }
+KEEP double hf_mol_eps(int mol, int mo) {
+  const hf::MolHF& m = hf::molecule(mol);
+  mo = hf::clamp_mo_mol(m, mo);
+  return m.eps[static_cast<size_t>(mo)];
+}
+KEEP double hf_mol_occ(int mol, int mo) {
+  const hf::MolHF& m = hf::molecule(mol);
+  mo = hf::clamp_mo_mol(m, mo);
+  return m.occ[static_cast<size_t>(mo)];
+}
+KEEP double hf_mol_psi(int mol, int mo, double x, double y, double z) {
+  return hf::psi_mol(hf::molecule(mol), mo, x, y, z);
+}
+KEEP double hf_mol_rmax(int mol, int mo) {
+  const hf::MolHF& m = hf::molecule(mol);
+  return hf::rmax_mol(m, hf::clamp_mo_mol(m, mo));
+}
+
+KEEP int hf_mol_cloud(int mol, int mo, int square, int npoints, unsigned int seed,
+                      float* out_xyz, float* out_aux) {
+  if (npoints <= 0 || !out_xyz || !out_aux) return 0;
+  const hf::MolHF& m = hf::molecule(mol);
+  mo = hf::clamp_mo_mol(m, mo);
+  const double rmax = hf::rmax_mol(m, mo);
+  Rng rng(seed ? seed : 0xC01817u);
+  double x = 0.0, y = 0.0, z = 0.0;
+  if (m.natom > 0) {
+    x = m.nuclei[0].x;
+    y = m.nuclei[0].y;
+    z = m.nuclei[0].z;
+  }
+  double rho = 0.0;
+  for (int t = 0; t < 500; ++t) {
+    const hf::Nucleus& a = m.nuclei[static_cast<size_t>(t % std::max(1, m.natom))];
+    const double tx = a.x + (rng.next() * 2.0 - 1.0) * 2.2;
+    const double ty = a.y + (rng.next() * 2.0 - 1.0) * 2.2;
+    const double tz = a.z + (rng.next() * 2.0 - 1.0) * 2.2;
+    const double p = hf::psi_mol(m, mo, tx, ty, tz);
+    const double r = p * p;
+    if (r > rho) {
+      rho = r;
+      x = tx;
+      y = ty;
+      z = tz;
+    }
+  }
+  if (rho < 1e-22) return 0;
+  const double step = rmax * 0.14;
+  const int burn = 140;
+  int filled = 0;
+  int guard = 0;
+  const int max_guard = npoints * 60 + 20000;
+  while (filled < npoints && guard < max_guard) {
+    ++guard;
+    const double nx = x + (rng.next() * 2.0 - 1.0) * step;
+    const double ny = y + (rng.next() * 2.0 - 1.0) * step;
+    const double nz = z + (rng.next() * 2.0 - 1.0) * step;
+    if (nx * nx + ny * ny + nz * nz > 2.8 * rmax * rmax) continue;
+    const double p = hf::psi_mol(m, mo, nx, ny, nz);
+    const double nrho = p * p;
+    if (nrho >= rho || rng.next() * rho < nrho) {
+      x = nx;
+      y = ny;
+      z = nz;
+      rho = std::max(nrho, 1e-30);
+    }
+    if (guard < burn || ((guard - burn) % 2 != 0)) continue;
+    const double pe = hf::psi_mol(m, mo, x, y, z);
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = signed_weight(hydro::Psi{pe, 0.0}, square);
+    ++filled;
+  }
+  return filled;
+}
+
+KEEP int hf_mol_shell(int mol, int mo, int square, int grid, float iso_frac, int max_points,
+                      float* out_xyz, float* out_aux) {
+  if (!out_xyz || !out_aux || max_points <= 0) return 0;
+  const hf::MolHF& m = hf::molecule(mol);
+  mo = hf::clamp_mo_mol(m, mo);
+  grid = std::max(16, std::min(grid, kShellGridMax));
+  const double extent = hf::rmax_mol(m, mo);
+  const int N = grid;
+  float* rho = g_shell_rho;
+  std::uint8_t* signbit = g_shell_sign;
+  float mx = 0.f;
+  const double h = (2.0 * extent) / (N - 1);
+  for (int iz = 0; iz < N; ++iz) {
+    const double z = -extent + h * iz;
+    for (int iy = 0; iy < N; ++iy) {
+      const double y = -extent + h * iy;
+      for (int ix = 0; ix < N; ++ix) {
+        const double x = -extent + h * ix;
+        const double p = hf::psi_mol(m, mo, x, y, z);
+        const float val = static_cast<float>(square ? p * p : std::fabs(p));
+        const int idx = (iz * N + iy) * N + ix;
+        rho[idx] = val;
+        signbit[idx] = (p >= 0.0) ? 1 : 0;
+        if (val > mx) mx = val;
+      }
+    }
+  }
+  g_last_absmax = mx;
+  const float iso = std::max(mx * std::max(iso_frac, 0.005f), 1e-12f);
+  int filled = 0;
+  auto emit = [&](double x, double y, double z, float s) {
+    if (filled >= max_points) return;
+    out_xyz[3 * filled + 0] = static_cast<float>(x);
+    out_xyz[3 * filled + 1] = static_cast<float>(y);
+    out_xyz[3 * filled + 2] = static_cast<float>(z);
+    out_aux[filled] = s;
+    ++filled;
+  };
+  auto coord = [&](int i) { return -extent + h * i; };
+  auto idx3 = [&](int ix, int iy, int iz) { return (iz * N + iy) * N + ix; };
+  for (int iz = 0; iz < N && filled < max_points; ++iz) {
+    for (int iy = 0; iy < N && filled < max_points; ++iy) {
+      for (int ix = 0; ix < N && filled < max_points; ++ix) {
+        const int i0 = idx3(ix, iy, iz);
+        const float aa = rho[i0];
+        const float sgn = signbit[i0] ? 1.f : -1.f;
+        auto edge = [&](int jx, int jy, int jz) {
+          if (jx < 0 || jy < 0 || jz < 0 || jx >= N || jy >= N || jz >= N) return;
+          const float b = rho[idx3(jx, jy, jz)];
+          if ((aa >= iso) == (b >= iso)) return;
+          const float t = (iso - aa) / (b - aa + 1e-20f);
+          emit(coord(ix) + t * (coord(jx) - coord(ix)),
+               coord(iy) + t * (coord(jy) - coord(iy)),
+               coord(iz) + t * (coord(jz) - coord(iz)), sgn * iso);
+        };
+        edge(ix + 1, iy, iz);
+        edge(ix, iy + 1, iz);
+        edge(ix, iy, iz + 1);
+      }
+    }
+  }
+  return filled;
+}
+
+KEEP void hf_mol_slice(int mol, int mo, int square, int plane, int width, int height,
+                       float* out) {
+  g_last_absmax = 0.f;
+  if (width <= 0 || height <= 0 || !out) return;
+  const hf::MolHF& m = hf::molecule(mol);
+  mo = hf::clamp_mo_mol(m, mo);
+  const double rmax = hf::rmax_mol(m, mo);
+  float absmax = 0.f;
+  for (int j = 0; j < height; ++j) {
+    const double v = (0.5 - (j + 0.5) / height) * 2.0;
+    for (int i = 0; i < width; ++i) {
+      const double u = ((i + 0.5) / width) * 2.0 - 1.0;
+      double x = 0, y = 0, z = 0;
+      if (plane == 0) {
+        x = u * rmax;
+        y = v * rmax;
+      } else if (plane == 1) {
+        x = u * rmax;
+        z = v * rmax;
+      } else {
+        y = u * rmax;
+        z = v * rmax;
+      }
+      const double p = hf::psi_mol(m, mo, x, y, z);
+      const float w = signed_weight(hydro::Psi{p, 0.0}, square);
+      out[j * width + i] = w;
+      absmax = std::max(absmax, std::fabs(w));
+    }
+  }
+  g_last_absmax = absmax;
+}
+
 KEEP void hf_h2_slice(double R, int mo, int square, int plane, int width, int height,
                       double extent, float* out) {
   g_last_absmax = 0.f;

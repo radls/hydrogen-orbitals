@@ -280,6 +280,24 @@ body {
   background: #2a2418;
   color: #f3e6c4;
 }
+.seg button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.mol-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+.mol-grid button small { font-size: 0.58rem; }
+
+#mol-mo-grid button small {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--muted);
+  margin-top: 0.12rem;
+}
+#mol-mo-grid button.on small { color: #c4a35a; }
 
 #mode-seg button {
   font-family: var(--font-serif);

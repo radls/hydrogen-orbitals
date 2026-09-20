@@ -1,4 +1,4 @@
-/* Atomic orbitals v0.4.0 — HF/STO-3G default + Z_eff legacy. WASM front end. */
+/* Atomic orbitals v0.5.0 — HF/STO-3G atoms + H₂ + molecules. WASM front end. */
 (() => {
   "use strict";
 
@@ -35,12 +35,19 @@
   const H2_R_EQ = 1.4;
   const H2_DURATION_MS = 5500;
   const SHELL_GRID = 84;
-  const ASSET_VER = "0.4.0";
+  const ASSET_VER = "0.5.0";
   const API_ORIGIN = "http://127.0.0.1:8787";
   const API_POLL_MS = 250;
   const HONESTY = "hydrogenic Z_eff approx — not exact multi-e";
   const HONESTY_HF = "Hartree–Fock / STO-3G — not exact multi-e; no correlation.";
   const HONESTY_H2_HF = "HF BO — not full CI";
+  const HONESTY_MOL = "Hartree–Fock / STO-3G — not exact; no correlation; not full CI.";
+  const MOLECULES = [
+    { id: "h2o", idx: 0, formula: "H₂O", charge: 0, multiplicity: 1, policy: "RHF" },
+    { id: "o2", idx: 1, formula: "O₂", charge: 0, multiplicity: 3, policy: "UHF" },
+    { id: "co2", idx: 2, formula: "CO₂", charge: 0, multiplicity: 1, policy: "RHF" },
+    { id: "co3", idx: 3, formula: "CO₃²⁻", charge: -2, multiplicity: 1, policy: "RHF" },
+  ];
   const MO_KIND = ["1s", "2s", "2p_x", "2p_y", "2p_z", "σ_g", "σ_u*"];
   // Same fixed Slater-type table as src/wavefunction.hpp (1s,2s,2p,3s,3p,3d).
   const ZEFF_TABLE = {
@@ -67,6 +74,8 @@
     'Two H atoms forming H<sub>2</sub> (σ bonding). LCAO illustration of the MO probability density <span class="math">|ψ|²</span> — not full CI / exact H<sub>2</sub>.';
   const TAGLINE_H2_ANTI_LCAO =
     'Two H atoms forming H<sub>2</sub> (σ* antibonding). LCAO illustration of the MO probability density <span class="math">|ψ|²</span> — not full CI / exact H<sub>2</sub>.';
+  const TAGLINE_MOL =
+    'Hartree–Fock / STO-3G molecular orbitals — not exact; no correlation; not full CI.';
   const H2_FOOT_BOND =
     "Nuclei A, B on z at ±R/2. Play: R from ~7.5 a₀ → 1.40 a₀. Bonding = occupied HF MO. Density concentrates between the nuclei.";
   const H2_FOOT_ANTI =
@@ -95,6 +104,7 @@
     rmax: 8,
     named: "2pz",
     bonding: 1,
+    molecule: "h2o",
     h2t: 0,
     playing: false,
     speed: 1,
@@ -156,6 +166,47 @@
     return MO_KIND[kind] || `MO ${kind}`;
   }
 
+  function currentMol() {
+    return MOLECULES.find((m) => m.id === state.molecule) || MOLECULES[0];
+  }
+
+  function molIdx() {
+    return currentMol().idx;
+  }
+
+  function molNmo() {
+    if (!mod || typeof mod._hf_mol_nmo !== "function") return 1;
+    return mod._hf_mol_nmo(molIdx()) | 0;
+  }
+
+  function molClampMo(mo) {
+    const n = Math.max(1, molNmo());
+    mo = mo | 0;
+    if (mo < 0) return 0;
+    if (mo >= n) return n - 1;
+    return mo;
+  }
+
+  function molHomo() {
+    if (!mod || typeof mod._hf_mol_homo !== "function") return 0;
+    return mod._hf_mol_homo(molIdx()) | 0;
+  }
+
+  function molNuclei() {
+    if (!mod || typeof mod._hf_mol_natom !== "function") return [];
+    const n = mod._hf_mol_natom(molIdx()) | 0;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push([
+        mod._hf_mol_nx(molIdx(), i),
+        mod._hf_mol_ny(molIdx(), i),
+        mod._hf_mol_nz(molIdx(), i),
+        mod._hf_mol_nZ(molIdx(), i),
+      ]);
+    }
+    return out;
+  }
+
   function hfNmo() {
     if (!mod || typeof mod._hf_atom_nmo !== "function") return 1;
     return mod._hf_atom_nmo(state.Z) | 0;
@@ -175,6 +226,14 @@
   }
 
   function prettyName() {
+    if (state.mode === "molecule") {
+      const mol = currentMol();
+      const kind = (mod && typeof mod._hf_mol_kind === "function")
+        ? hfKindName(mod._hf_mol_kind(mol.idx, state.mo))
+        : "MO";
+      const ch = mol.charge === 0 ? "" : (mol.charge < 0 ? ` (${mol.charge})` : ` (+${mol.charge})`);
+      return `${mol.formula}${ch}  ${kind}  (MO ${state.mo})`;
+    }
     if (state.mode === "h2") {
       if (state.method === "hf") {
         return state.bonding ? "H₂ σ_g (HF/STO-3G)" : "H₂ σ_u* (HF/STO-3G)";
@@ -240,6 +299,7 @@
 
   function setMethod(method, opts) {
     if (method !== "hf" && method !== "zeff") return;
+    if (state.mode === "molecule") method = "hf";
     const resetCam = !opts || opts.resetCam !== false;
     state.method = method;
     if (method === "hf") {
@@ -398,7 +458,7 @@
   }
 
   function setMode(mode, opts) {
-    if (mode !== "atom" && mode !== "h2") return;
+    if (mode !== "atom" && mode !== "h2" && mode !== "molecule") return;
     const resetCam = !opts || opts.resetCam !== false;
     if (mode === state.mode) return;
     if (mode === "h2") {
@@ -409,13 +469,23 @@
       // H₂ stays H-only (Z=1 LCAO); picker lives in atom-panel (hidden).
     } else {
       state.playing = false;
-      state.plane = state.atomPlane;
+      if (mode !== "molecule") state.plane = state.atomPlane;
     }
     state.mode = mode;
+    if (mode === "molecule") {
+      state.method = "hf";
+      if (mod) state.mo = molHomo();
+    }
     $("atom-panel").hidden = mode !== "atom";
     $("h2-panel").hidden = mode !== "h2";
+    const molPanel = $("mol-panel");
+    if (molPanel) molPanel.hidden = mode !== "molecule";
     $("science-atom").hidden = mode !== "atom";
     $("science-h2").hidden = mode !== "h2";
+    const sciMol = $("science-mol");
+    if (sciMol) sciMol.hidden = mode !== "molecule";
+    renderMolGrid();
+    renderMolMoGrid();
     syncModeCopy();
     document.querySelectorAll("#mode-seg button").forEach((b) => {
       b.classList.toggle("on", b.dataset.mode === mode);
@@ -426,6 +496,74 @@
     syncH2Readout();
     if (resetCam) resetCamera();
     dirty = true;
+  }
+
+  function setMolecule(id, opts) {
+    const mol = MOLECULES.find((m) => m.id === id);
+    if (!mol) return;
+    const resetCam = !opts || opts.resetCam !== false;
+    state.molecule = mol.id;
+    state.method = "hf";
+    if (mod) state.mo = molHomo();
+    renderMolGrid();
+    renderMolMoGrid();
+    syncModeCopy();
+    if (resetCam) resetCamera();
+    dirty = true;
+  }
+
+  function renderMolGrid() {
+    const root = $("mol-grid");
+    if (!root) return;
+    root.innerHTML = "";
+    for (const m of MOLECULES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.mol = m.id;
+      const ch = m.charge === 0 ? "neutral" : `charge ${m.charge}`;
+      b.innerHTML = `${m.formula}<small>${ch} · ${m.policy}</small>`;
+      b.title = `${m.formula}  ${ch}  ${m.policy}  ${m.multiplicity === 1 ? "singlet" : "triplet"}`;
+      if (m.id === state.molecule) b.classList.add("on");
+      b.addEventListener("click", () => setMolecule(m.id));
+      root.appendChild(b);
+    }
+  }
+
+  function renderMolMoGrid() {
+    const root = $("mol-mo-grid");
+    if (!root) return;
+    root.innerHTML = "";
+    if (!mod || typeof mod._hf_mol_nmo !== "function") {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "MO";
+      b.classList.add("on");
+      root.appendChild(b);
+      return;
+    }
+    const nmo = molNmo();
+    state.mo = molClampMo(state.mo);
+    for (let i = 0; i < nmo; i++) {
+      const kind = hfKindName(mod._hf_mol_kind(molIdx(), i));
+      const eps = mod._hf_mol_eps(molIdx(), i);
+      const occ = mod._hf_mol_occ(molIdx(), i);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.mo = String(i);
+      const occTag = occ > 0.5 ? "occ" : "virt";
+      b.innerHTML = `${i} ${kind}<small>ε=${eps.toFixed(2)} ${occTag}</small>`;
+      b.title = `MO ${i}  ${kind}  ε=${eps.toFixed(4)} Ha  ${occTag}`;
+      if (i === state.mo) b.classList.add("on");
+      b.addEventListener("click", () => {
+        state.mo = i;
+        document.querySelectorAll("#mol-mo-grid button").forEach((x) => {
+          x.classList.toggle("on", Number(x.dataset.mo) === state.mo);
+        });
+        resetCamera();
+        dirty = true;
+      });
+      root.appendChild(b);
+    }
   }
 
   function resetCamera() {
@@ -439,16 +577,21 @@
 
   function syncModeCopy() {
     const h2 = state.mode === "h2";
+    const mol = state.mode === "molecule";
     const bonding = !!state.bonding;
     const hf = state.method === "hf";
-    $("tagline").innerHTML = h2
+    $("tagline").innerHTML = mol
+      ? TAGLINE_MOL
+      : h2
       ? (hf
         ? (bonding ? TAGLINE_H2_BOND : TAGLINE_H2_ANTI)
         : (bonding ? TAGLINE_H2_BOND_LCAO : TAGLINE_H2_ANTI_LCAO))
       : (hf
         ? (state.Z === 1 ? TAGLINE_ATOM_H : TAGLINE_ATOM)
         : (state.Z === 1 ? TAGLINE_ATOM_H : TAGLINE_ATOM_ZEFF));
-    $("foot-note").textContent = h2
+    $("foot-note").textContent = mol
+      ? `Sampled from the HF/STO-3G MO density |ψ|² (or |ψ|). ${HONESTY_MOL} Gold markers: nuclei.`
+      : h2
       ? (hf
         ? `Sampled from the HF/STO-3G MO density |ψ|² (or |ψ|). ${HONESTY_H2_HF}. Colour is the sign of ψ. Gold markers: nuclei A, B. H only.`
         : "Sampled from the LCAO MO density |ψ|² (or |ψ|). Colour is the sign of ψ_MO. Gold markers: nuclei A, B. H only (Z=1).")
@@ -488,7 +631,18 @@
     if (zeffWrap) zeffWrap.hidden = hf;
     document.querySelectorAll("#method-seg button").forEach((b) => {
       b.classList.toggle("on", b.dataset.method === state.method);
+      if (b.dataset.method === "zeff") b.disabled = mol;
     });
+    const molHonesty = $("mol-honesty");
+    if (molHonesty) {
+      const cm = currentMol();
+      const extra = cm.id === "co3"
+        ? " CO₃²⁻ is the carbonate anion (charge −2), not neutral CO₃."
+        : "";
+      molHonesty.innerHTML =
+        `<strong>${HONESTY_MOL}</strong> ${cm.formula}: ${cm.policy}` +
+        `${cm.multiplicity === 3 ? " triplet" : " singlet"}. Basis STO-3G. Fixed geometry.${extra}`;
+    }
   }
 
   function syncVisControls() {
@@ -510,13 +664,64 @@
   function syncLegend() {
     const el = $("hud-legend");
     if (!el) return;
-    const showSign = state.mode === "h2" || !!state.real;
+    const showSign = state.mode === "h2" || state.mode === "molecule" || !!state.real;
     el.hidden = !showSign;
   }
 
   function updateFacts() {
     syncLegend();
     const approx = $("hud-approx");
+    if (state.mode === "molecule" && mod && typeof mod._hf_mol_energy === "function") {
+      const mol = currentMol();
+      state.mo = molClampMo(state.mo);
+      const E = mod._hf_mol_energy(mol.idx);
+      const eps = mod._hf_mol_eps(mol.idx, state.mo);
+      const s2 = mod._hf_mol_s2(mol.idx);
+      const uhf = mod._hf_mol_uhf(mol.idx);
+      const occ = mod._hf_mol_occ(mol.idx, state.mo);
+      const rmax = mod._hf_mol_rmax(mol.idx, state.mo);
+      const kind = hfKindName(mod._hf_mol_kind(mol.idx, state.mo));
+      const charge = mod._hf_mol_charge(mol.idx);
+      const mult = mod._hf_mol_mult(mol.idx);
+      const ne = mod._hf_mol_nelec(mol.idx);
+      state.rmax = rmax;
+      const chs = charge === 0 ? "0" : String(charge);
+      $("hud-name").textContent = prettyName();
+      $("hud-en").innerHTML =
+        `${mol.formula}  charge ${chs} · E<sub>HF</sub> = ${E.toFixed(4)} Ha · ε<sub>i</sub> = ${eps.toFixed(3)} Ha`;
+      if (approx) {
+        approx.textContent = `${mol.formula}  ${mol.policy} / STO-3G  ·  ${HONESTY_MOL}`;
+      }
+      $("facts").innerHTML = `
+        <dt>formula</dt><dd>${mol.formula}</dd>
+        <dt>charge</dt><dd>${chs}${mol.id === "co3" ? " (carbonate anion, not neutral CO₃)" : ""}</dd>
+        <dt>multiplicity</dt><dd>${mult} (${uhf ? "UHF" : "RHF"})</dd>
+        <dt>n<sub>e</sub></dt><dd>${ne}</dd>
+        <dt>method</dt><dd>${mol.policy} / STO-3G</dd>
+        <dt>basis</dt><dd>STO-3G</dd>
+        <dt>theory</dt><dd>${HONESTY_MOL}</dd>
+        <dt>MO</dt><dd>${kind} (index ${state.mo}, ${occ > 0.5 ? "occupied" : "virtual"})</dd>
+        <dt>shown</dt><dd>${state.square ? "probability density |ψ|²" : "magnitude |ψ|"}</dd>
+        <dt>E<sub>HF</sub></dt><dd>${E.toFixed(6)} Ha</dd>
+        <dt>ε<sub>i</sub></dt><dd>${eps.toFixed(6)} Ha</dd>
+        <dt>⟨S²⟩</dt><dd>${s2.toFixed(4)}</dd>
+        <dt>box</dt><dd>±${rmax.toFixed(1)} a₀</dd>
+      `;
+      const lead = $("science-mol-lead");
+      if (lead) {
+        lead.innerHTML = `<strong>${mol.formula}</strong> charge ${chs}, ${mol.policy}` +
+          `${mult === 3 ? " triplet" : " singlet"} / STO-3G. Canonical MO ` +
+          `<span class="math">ψ<sub>i</sub> = Σ_μ C<sub>μi</sub> χ_μ</span>. ${HONESTY_MOL}` +
+          (mol.id === "co3" ? " Carbonate anion CO₃²⁻ — not neutral CO₃." : "");
+      }
+      const en = $("science-mol-energy");
+      if (en) {
+        en.innerHTML = `E<sub>HF</sub> = ${E.toFixed(4)} Ha, ε<sub>i</sub> = ${eps.toFixed(4)} Ha` +
+          (uhf ? `, ⟨S²⟩ = ${s2.toFixed(3)}` : "") +
+          ` — ${HONESTY_MOL}`;
+      }
+      return;
+    }
     if (state.mode === "h2") {
       const R = h2R();
       const hf = state.method === "hf";
@@ -661,7 +866,21 @@
     let count = 0;
     let nuclei = null;
     try {
-      if (state.mode === "h2") {
+      if (state.mode === "molecule" && typeof mod._hf_mol_cloud === "function") {
+        state.mo = molClampMo(state.mo);
+        nuclei = molNuclei();
+        if (state.vis === "shell") {
+          count = mod._hf_mol_shell(
+            molIdx(), state.mo, state.square,
+            SHELL_GRID, state.iso, npoints, xyzPtr, auxPtr,
+          );
+        } else {
+          count = mod._hf_mol_cloud(
+            molIdx(), state.mo, state.square,
+            npoints, (Math.random() * 1e9) | 0, xyzPtr, auxPtr,
+          );
+        }
+      } else if (state.mode === "h2") {
         const R = h2R();
         nuclei = [[0, 0, -0.5 * R], [0, 0, 0.5 * R]];
         const mo = state.bonding ? 0 : 1;
@@ -718,7 +937,7 @@
         xyz.set(heapF32(xyzPtr, count * 3));
         aux.set(heapF32(auxPtr, count));
       }
-      cloud = { xyz, aux, count, complex: state.mode !== "h2" && !state.real, nuclei };
+      cloud = { xyz, aux, count, complex: state.mode !== "h2" && state.mode !== "molecule" && !state.real, nuclei };
       if (renderer) renderer.upload(cloud);
     } finally {
       mod._free(xyzPtr);
@@ -747,6 +966,28 @@
         Z_eff: zeffValue(),
       });
     }
+  }
+
+  function drawSliceNucleiList(ctx, w, h, nuclei, extent) {
+    if (!nuclei || !nuclei.length || !(extent > 0)) return;
+    ctx.save();
+    for (const p of nuclei) {
+      let u = 0, v = 0, on = true;
+      if (state.plane === 0) { u = p[0] / extent; v = p[1] / extent; on = Math.abs(p[2]) < 0.35; }
+      else if (state.plane === 1) { u = p[0] / extent; v = p[2] / extent; on = Math.abs(p[1]) < 0.35; }
+      else { u = p[1] / extent; v = p[2] / extent; on = Math.abs(p[0]) < 0.35; }
+      if (!on) continue;
+      const x = (u * 0.5 + 0.5) * w;
+      const y = (0.5 - v * 0.5) * h;
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#e6d39a";
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#6a5420";
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawSliceNuclei(ctx, w, h, R, extent) {
@@ -790,7 +1031,13 @@
     const h = canvas.height;
     const ptr = mod._malloc(w * h * 4);
     try {
-      if (state.mode === "h2") {
+      if (state.mode === "molecule" && typeof mod._hf_mol_slice === "function") {
+        state.mo = molClampMo(state.mo);
+        mod._hf_mol_slice(
+          molIdx(), state.mo, state.square,
+          state.plane, w, h, ptr,
+        );
+      } else if (state.mode === "h2") {
         const R = h2R();
         const extent = h2ViewRmax();
         if (state.method === "hf" && typeof mod._hf_h2_slice === "function") {
@@ -821,7 +1068,7 @@
       const ctx = canvas.getContext("2d");
       const img = ctx.createImageData(w, h);
       const px = img.data;
-      const real = state.mode === "h2" || !!state.real;
+      const real = state.mode === "h2" || state.mode === "molecule" || !!state.real;
       for (let i = 0; i < w * h; i++) {
         const v = data[i] / absmax;
         const a = Math.min(1, Math.abs(v));
@@ -857,6 +1104,11 @@
       ctx.stroke();
       if (state.mode === "h2") {
         drawSliceNuclei(ctx, w, h, h2R(), h2ViewRmax());
+      } else if (state.mode === "molecule") {
+        const rmax = (mod && typeof mod._hf_mol_rmax === "function")
+          ? mod._hf_mol_rmax(molIdx(), state.mo)
+          : state.rmax;
+        drawSliceNucleiList(ctx, w, h, molNuclei(), rmax);
       }
       ctx.fillStyle = "#c4a35a";
       ctx.font = "12px ui-monospace, monospace";
@@ -867,7 +1119,12 @@
       mod._free(ptr);
     }
     const planeName = ["xy (z=0)", "xz (y=0)", "yz (x=0)"][state.plane];
-    if (state.mode === "h2") {
+    if (state.mode === "molecule") {
+      $("slice-cap").textContent =
+        `${state.square ? "|ψ|²" : "|ψ|"} slice through ${planeName}` +
+        ` · ${currentMol().formula} HF/STO-3G MO ${state.mo}. ${HONESTY_MOL} ` +
+        "Gold dots: nuclei. Copper = ψ > 0, steel = ψ < 0.";
+    } else if (state.mode === "h2") {
       $("slice-cap").textContent =
         `${state.square ? "|ψ_MO|²" : "|ψ_MO|"} slice through ${planeName}. ` +
         "Gold dots: nuclei. Copper = ψ > 0, steel = ψ < 0. " +
@@ -1101,6 +1358,7 @@
     let count = 0;
     let complex = false;
     let nNuc = 0;
+    let nBondVerts = 0;
 
     const locPos = gl.getAttribLocation(prog, "aPos");
     const locAux = gl.getAttribLocation(prog, "aAux");
@@ -1117,10 +1375,9 @@
         gl.bufferData(gl.ARRAY_BUFFER, c.xyz, gl.DYNAMIC_DRAW);
         gl.bindBuffer(gl.ARRAY_BUFFER, bufAux);
         gl.bufferData(gl.ARRAY_BUFFER, c.aux, gl.DYNAMIC_DRAW);
-        if (c.nuclei && c.nuclei.length >= 2) {
+        if (c.nuclei && c.nuclei.length >= 1) {
           nNuc = c.nuclei.length;
           const pos = new Float32Array(nNuc * 3);
-          const bond = new Float32Array(12);
           const gold = [0.82, 0.68, 0.32];
           for (let i = 0; i < nNuc; i++) {
             pos[i * 3] = c.nuclei[i][0];
@@ -1128,17 +1385,32 @@
             pos[i * 3 + 2] = c.nuclei[i][2];
           }
           const invR = 1 / Math.max(state.rmax, 1e-3);
-          const a = c.nuclei[0], b = c.nuclei[1];
-          bond[0] = a[0] * invR; bond[1] = a[1] * invR; bond[2] = a[2] * invR;
-          bond[3] = gold[0]; bond[4] = gold[1]; bond[5] = gold[2];
-          bond[6] = b[0] * invR; bond[7] = b[1] * invR; bond[8] = b[2] * invR;
-          bond[9] = gold[0]; bond[10] = gold[1]; bond[11] = gold[2];
+          const pairs = [];
+          for (let i = 0; i < nNuc; i++) {
+            for (let j = i + 1; j < nNuc; j++) {
+              const a = c.nuclei[i], b = c.nuclei[j];
+              const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+              const d = Math.hypot(dx, dy, dz);
+              if (d > 0.4 && d < 2.7) pairs.push([a, b]);
+            }
+          }
+          nBondVerts = pairs.length * 2;
+          const bond = new Float32Array(Math.max(1, pairs.length) * 12);
+          pairs.forEach((pair, k) => {
+            const a = pair[0], b = pair[1];
+            const o = k * 12;
+            bond[o] = a[0] * invR; bond[o + 1] = a[1] * invR; bond[o + 2] = a[2] * invR;
+            bond[o + 3] = gold[0]; bond[o + 4] = gold[1]; bond[o + 5] = gold[2];
+            bond[o + 6] = b[0] * invR; bond[o + 7] = b[1] * invR; bond[o + 8] = b[2] * invR;
+            bond[o + 9] = gold[0]; bond[o + 10] = gold[1]; bond[o + 11] = gold[2];
+          });
           gl.bindBuffer(gl.ARRAY_BUFFER, bufNuc);
           gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
           gl.bindBuffer(gl.ARRAY_BUFFER, bufBond);
           gl.bufferData(gl.ARRAY_BUFFER, bond, gl.DYNAMIC_DRAW);
         } else {
           nNuc = 0;
+          nBondVerts = 0;
         }
       },
       draw() {
@@ -1177,16 +1449,18 @@
           gl.drawArrays(gl.POINTS, 0, count);
         }
 
-        if (nNuc >= 2) {
+        if (nNuc >= 1) {
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-          gl.useProgram(progA);
-          gl.uniformMatrix4fv(gl.getUniformLocation(progA, "uMVP"), false, mvp);
-          gl.bindBuffer(gl.ARRAY_BUFFER, bufBond);
-          gl.enableVertexAttribArray(locAPos);
-          gl.vertexAttribPointer(locAPos, 3, gl.FLOAT, false, 24, 0);
-          gl.enableVertexAttribArray(locACol);
-          gl.vertexAttribPointer(locACol, 3, gl.FLOAT, false, 24, 12);
-          gl.drawArrays(gl.LINES, 0, 2);
+          if (nBondVerts >= 2) {
+            gl.useProgram(progA);
+            gl.uniformMatrix4fv(gl.getUniformLocation(progA, "uMVP"), false, mvp);
+            gl.bindBuffer(gl.ARRAY_BUFFER, bufBond);
+            gl.enableVertexAttribArray(locAPos);
+            gl.vertexAttribPointer(locAPos, 3, gl.FLOAT, false, 24, 0);
+            gl.enableVertexAttribArray(locACol);
+            gl.vertexAttribPointer(locACol, 3, gl.FLOAT, false, 24, 12);
+            gl.drawArrays(gl.LINES, 0, nBondVerts);
+          }
 
           gl.useProgram(progN);
           gl.uniformMatrix4fv(gl.getUniformLocation(progN, "uMVP"), false, mvp);
@@ -1301,8 +1575,15 @@
 
   function applyDriveState(d) {
     if (!d || typeof d !== "object") return;
-    if (d.mode === "atom" || d.mode === "h2") {
+    if (d.molecule != null && String(d.molecule).length) {
+      const raw = String(d.molecule).trim().toLowerCase();
+      const hit = MOLECULES.find((m) => m.id === raw || m.formula.toLowerCase() === raw);
+      if (hit) state.molecule = hit.id;
+    }
+    if (d.mode === "atom" || d.mode === "h2" || d.mode === "molecule") {
       setMode(d.mode, { resetCam: false });
+    } else if (d.molecule != null && String(d.molecule).length) {
+      setMode("molecule", { resetCam: false });
     }
     if (d.method === "hf" || d.method === "zeff") {
       setMethod(d.method, { resetCam: false });
@@ -1324,7 +1605,12 @@
       if (Z >= 1 && Z <= 8) state.Z = Z;
     }
     if (state.mode === "h2") state.Z = 1;
-    if (d.mo != null) state.mo = hfClampMo(Number(d.mo) | 0);
+    if (state.mode === "molecule") state.method = "hf";
+    if (d.mo != null) {
+      state.mo = state.mode === "molecule"
+        ? molClampMo(Number(d.mo) | 0)
+        : hfClampMo(Number(d.mo) | 0);
+    }
     if (d.n != null) state.n = clamp(Number(d.n) | 0, 1, 3);
     if (d.l != null) state.l = Number(d.l) | 0;
     if (d.m != null) state.m = Number(d.m) | 0;
@@ -1363,6 +1649,8 @@
     markNamed();
     markElement();
     renderMoGrid();
+    renderMolGrid();
+    renderMolMoGrid();
     document.querySelectorAll("#h2-mo-seg button").forEach((b) => {
       b.classList.toggle("on", Number(b.dataset.bonding) === state.bonding);
     });
@@ -1635,6 +1923,7 @@
     renderElementGrid();
     renderOrbitalGrid();
     renderMoGrid();
+    renderMolGrid();
     syncNlmSelects();
     bindControls();
     syncVisControls();
@@ -1657,6 +1946,7 @@
     }
     setStatus("WASM ready");
     renderMoGrid();
+    if (state.mode === "molecule") renderMolMoGrid();
     dirty = true;
     requestAnimationFrame(loop);
   }

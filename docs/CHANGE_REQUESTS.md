@@ -30,7 +30,7 @@ Land Mac + box; no push unless asked.
 | CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
 | CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
 | CR-017 | 2026-09-20 | done | `7492c22` | Hartree–Fock / STO-3G for H–O + H₂. Scientist ACCEPT. |
-| CR-018 | 2026-09-20 | open | — | Molecules H₂O, O₂, CO₂, CO₃²⁻ under HF/STO-3G. |
+| CR-018 | 2026-09-20 | done (smoke) | — | Molecules H₂O, O₂, CO₂, CO₃²⁻ under HF/STO-3G. ACCEPT pending Scientist EUT. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -189,10 +189,16 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 ## CR-018 — Molecules H₂O, O₂, CO₂, CO₃²⁻ (HF/STO-3G)
 
 - **Opened:** 2026-09-20 (Richard via Alpha)
-- **Status:** open / implementing
+- **Closed (smoke):** 2026-09-20
+- **Status:** done (smoke). **ACCEPT pending Scientist EUT.** CR-017 remains Scientist ACCEPT.
 - **Request:** Add fixed-geometry molecules under existing HF/STO-3G (CR-017):
   - H₂O (neutral), O₂ (neutral open-shell UHF), CO₂ (neutral), **CO₃²⁻ carbonate** (charge documented; not neutral CO₃)
   - Canonical HF MOs; ε_i, E_HF, ⟨S²⟩ if UHF; UI molecule picker + API/drive
   - Honesty: HF/STO-3G — not exact; no correlation; not full CI
+- **Fix:** Multi-center STO-3G SCF in `src/hf.cpp` (`MolHF`). H₂O RHF singlet (E ≈ −74.96 Ha); O₂ UHF triplet ⟨S²⟩ ≈ 2.01; CO₂ RHF; CO₃²⁻ RHF, n_elec = 32 = Z_sum − (−2). App **0.5.0**; API **0.6.0-api**. `/v0/molecules`; `mode=molecule&molecule=h2o|o2|co2|co3` on energy/cloud/slice/shell/psi; UI drive `molecule` + `mo`.
+- **Geometries (cited in `hf.cpp` + `docs/AI_API.md`):** H₂O Benedict/Gailar/Plyler 1956 r(OH)=0.9572 Å, 104.52°; O₂ Huber/Herzberg r_e=1.20752 Å; CO₂ CCCBDB r(C–O)=1.1621 Å linear; CO₃²⁻ planar D3h r=1.29 Å (carbonate / CCCBDB; **charge −2**).
 - **Out of scope:** CR-005 builder, DFT/CI, geometry opt UI
-- **Land:** Mac; no push. ACCEPT pending Scientist EUT.
+- **Verify (smoke, not Scientist EUT):** `make test && make api && ./build.sh`; `/health` 0.6.0-api; `/v0/molecules`; `/v0/energy?mode=molecule&molecule=h2o`; `/v0/energy?mode=molecule&molecule=o2`; `/v0/ui/set?mode=molecule&molecule=co3&mo=0`.
+- **Accept bar:** Scientist theory spot-checks + live EUT + API drive.
+- **Land:** box local `dc36be8` (no push); Mac + box; no push unless asked.
+- **Known limitations:** STO-3G / no correlation / not full CI; gas-phase CO₃²⁻ HOMO unbound (no solvent); geometries not HF-optimized; O₂ UHF has mild spin contamination (⟨S²⟩ ≈ 2.01 vs 2).

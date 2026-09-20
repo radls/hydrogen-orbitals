@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Orbitals · HF / H–O · H₂ · Richard</title>
+  <title>Orbitals · HF / H–O · molecules · Richard</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml"/>
   <link rel="icon" href="favicon.ico" sizes="any"/>
   <link rel="shortcut icon" href="favicon.ico"/>
-  <link rel="stylesheet" href="style.css?v=0.4.0"/>
+  <link rel="stylesheet" href="style.css?v=0.5.0"/>
 </head>
 <body>
   <header class="top">
@@ -19,7 +19,7 @@
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.4.0</span>
+      <span class="ver">v0.5.0</span>
       <span class="who">Richard · personal</span>
       <span class="api-drive" id="api-drive" hidden>API drive: off</span>
     </div>
@@ -29,8 +29,9 @@
     <aside class="panel picker">
       <h2>Mode</h2>
       <div class="seg" id="mode-seg">
-        <button type="button" data-mode="atom" class="on">Atomic orbitals</button>
-        <button type="button" data-mode="h2">H₂ bond</button>
+        <button type="button" data-mode="atom" class="on">Atom</button>
+        <button type="button" data-mode="h2">H₂</button>
+        <button type="button" data-mode="molecule">Molecule</button>
       </div>
 
       <h2>Method</h2>
@@ -112,6 +113,18 @@
         </p>
       </div>
 
+      <div id="mol-panel" hidden>
+        <p class="disclaimer honesty" id="mol-honesty">
+          <strong>Hartree–Fock / STO-3G — not exact; no correlation; not full CI.</strong>
+          Fixed experimental/textbook geometries. CO₃²⁻ is the <em>carbonate anion</em>
+          (charge −2), not neutral CO₃.
+        </p>
+        <h2>Molecule</h2>
+        <div id="mol-grid" class="element-grid mol-grid"></div>
+        <h2>MO (α)</h2>
+        <div id="mol-mo-grid" class="orbital-grid"></div>
+      </div>
+
       <h2>Density</h2>
       <div class="seg" id="square-seg">
         <button type="button" data-square="1" class="on">|ψ|²</button>
@@ -191,7 +204,7 @@
         <p class="muted">
           This is not a planetary orbit. |ψ|² is the probability density of
           finding the electron. Full CI/CCSD, DFT, Z&gt;8, and 3-21G are out of
-          scope for v0.4.0.
+          scope for v0.5.0.
         </p>
       </div>
 
@@ -219,15 +232,34 @@
           RHF dissociates incorrectly at large R (well-known). Element H-only.
         </p>
       </div>
+
+      <div id="science-mol" hidden>
+        <h2>Science</h2>
+        <p class="disclaimer honesty" id="science-mol-honesty">
+          <strong>Hartree–Fock / STO-3G — not exact; no correlation; not full CI.</strong>
+          Canonical HF MOs at a <em>fixed</em> geometry (no optimization).
+        </p>
+        <p id="science-mol-lead">
+          Multi-center STO-3G SCF. Closed-shell singlets are RHF; O₂ is UHF
+          triplet (³Σ_g⁻). CO₃²⁻ is the carbonate anion (charge −2).
+        </p>
+        <p id="science-mol-energy"></p>
+        <p class="muted">
+          Geometries are experimental or textbook (cited in the facts panel),
+          not HF-optimized. Gas-phase CO₃²⁻ has an unbound HOMO at this level —
+          that is a known HF/STO-3G limitation, not a gas-phase ion with solvent.
+          DFT, CI, and a free molecule builder (CR-005) are out of scope.
+        </p>
+      </div>
     </aside>
   </main>
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · Z_eff legacy · WASM compute · v0.4.0
+    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · molecules · Z_eff legacy · WASM · v0.5.0
   </footer>
 
-  <script src="hydrogen.js?v=0.4.0"></script>
-  <script src="app.js?v=0.4.0"></script>
+  <script src="hydrogen.js?v=0.5.0"></script>
+  <script src="app.js?v=0.5.0"></script>
 </body>
 </html>

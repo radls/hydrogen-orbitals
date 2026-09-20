@@ -305,6 +305,141 @@ int main() {
     }
   }
 
+  // ---- Molecules HF/STO-3G (CR-018) ----
+  {
+    if (hf::mol_index("h2o") != hf::kMolH2O || hf::mol_index("O2") != hf::kMolO2 ||
+        hf::mol_index("CO2") != hf::kMolCO2 || hf::mol_index("co3^2-") != hf::kMolCO3 ||
+        hf::mol_index("nope") != -1) {
+      std::fprintf(stderr, "FAIL mol_index mapping\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   mol_index h2o/o2/co2/co3\n");
+    }
+  }
+  {
+    const hf::MolHF& w = hf::molecule(hf::kMolH2O);
+    if (!w.converged) {
+      std::fprintf(stderr, "FAIL H2O SCF did not converge (%d iters)\n", w.iters);
+      ++g_fail;
+    } else {
+      std::printf("ok   H2O SCF converged (%d iters)\n", w.iters);
+    }
+    expect_near("H2O n_elec", static_cast<double>(w.n_elec), 10.0, 1e-12);
+    expect_near("H2O charge", static_cast<double>(w.charge), 0.0, 1e-12);
+    expect_near("H2O HF/STO-3G E_HF", w.E, -74.963, 0.15);
+    const int homo = hf::homo_index_mol(w);
+    const int lumo = homo + 1;
+    if (!(w.occ[static_cast<size_t>(homo)] > 0.5) ||
+        !(lumo < w.nmo && w.occ[static_cast<size_t>(lumo)] < 0.5) ||
+        !(w.eps[static_cast<size_t>(homo)] < w.eps[static_cast<size_t>(lumo)])) {
+      std::fprintf(stderr, "FAIL H2O HOMO/LUMO not sane (homo=%d epsH=%g epsL=%g)\n", homo,
+                   w.eps[static_cast<size_t>(homo)],
+                   lumo < w.nmo ? w.eps[static_cast<size_t>(lumo)] : 0.0);
+      ++g_fail;
+    } else {
+      std::printf("ok   H2O HOMO=%d ε=%.4f < LUMO ε=%.4f\n", homo,
+                  w.eps[static_cast<size_t>(homo)], w.eps[static_cast<size_t>(lumo)]);
+    }
+    // HOMO is the oxygen b1 lone pair (2p_y) at this C2v orientation.
+    const double py = hf::psi_mol(w, homo, 0.0, 1.0, 0.0);
+    const double pym = hf::psi_mol(w, homo, 0.0, -1.0, 0.0);
+    if (!(py * pym < 0.0) || !(std::fabs(py + pym) < 1e-8 * (1.0 + std::fabs(py)))) {
+      std::fprintf(stderr, "FAIL H2O HOMO should be odd in y (ψ(+y)=%g ψ(-y)=%g)\n", py, pym);
+      ++g_fail;
+    } else {
+      std::printf("ok   H2O HOMO nodal (odd in y)\n");
+    }
+  }
+  {
+    const hf::MolHF& o2 = hf::molecule(hf::kMolO2);
+    if (!o2.converged) {
+      std::fprintf(stderr, "FAIL O2 SCF did not converge\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   O2 SCF converged (%d iters)\n", o2.iters);
+    }
+    if (!o2.uhf) {
+      std::fprintf(stderr, "FAIL O2 should be UHF triplet\n");
+      ++g_fail;
+    }
+    expect_near("O2 n_elec", static_cast<double>(o2.n_elec), 16.0, 1e-12);
+    expect_near("O2 n_alpha", static_cast<double>(o2.n_alpha), 9.0, 1e-12);
+    expect_near("O2 n_beta", static_cast<double>(o2.n_beta), 7.0, 1e-12);
+    expect_near("O2 multiplicity", static_cast<double>(o2.multiplicity), 3.0, 1e-12);
+    expect_near("O2 ⟨S²⟩ triplet", o2.S2, 2.0, 0.15);
+    expect_near("O2 HF/STO-3G E_HF", o2.E, -147.38, 0.5);
+  }
+  {
+    const hf::MolHF& c = hf::molecule(hf::kMolCO2);
+    if (!c.converged) {
+      std::fprintf(stderr, "FAIL CO2 SCF did not converge\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   CO2 SCF converged (%d iters)\n", c.iters);
+    }
+    expect_near("CO2 n_elec", static_cast<double>(c.n_elec), 22.0, 1e-12);
+    expect_near("CO2 charge", static_cast<double>(c.charge), 0.0, 1e-12);
+    expect_near("CO2 HF/STO-3G E_HF", c.E, -185.065, 0.4);
+    // Linear: C at origin, O on ±z; a π MO is odd in x or y.
+    bool node = false;
+    for (int mo = 0; mo < c.nmo && !node; ++mo) {
+      if (c.occ[static_cast<size_t>(mo)] < 0.5) continue;
+      const double px = hf::psi_mol(c, mo, 1.0, 0.0, 0.0);
+      const double pxm = hf::psi_mol(c, mo, -1.0, 0.0, 0.0);
+      const double py = hf::psi_mol(c, mo, 0.0, 1.0, 0.0);
+      const double pym = hf::psi_mol(c, mo, 0.0, -1.0, 0.0);
+      if ((px * pxm < 0.0 && std::fabs(px) > 1e-4) || (py * pym < 0.0 && std::fabs(py) > 1e-4)) {
+        node = true;
+      }
+    }
+    if (!node) {
+      std::fprintf(stderr, "FAIL CO2 occupied MO should have a π node\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   CO2 occupied π nodal plane\n");
+    }
+  }
+  {
+    const hf::MolHF& c = hf::molecule(hf::kMolCO3);
+    if (!c.converged) {
+      std::fprintf(stderr, "FAIL CO3 SCF did not converge\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   CO3^2- SCF converged (%d iters)\n", c.iters);
+    }
+    expect_near("CO3 charge", static_cast<double>(c.charge), -2.0, 1e-12);
+    expect_near("CO3 Z_sum", static_cast<double>(c.Z_sum), 30.0, 1e-12);
+    expect_near("CO3 n_elec = Z_sum - charge", static_cast<double>(c.n_elec), 32.0, 1e-12);
+    expect_near("CO3 n_alpha", static_cast<double>(c.n_alpha), 16.0, 1e-12);
+    expect_near("CO3 n_beta", static_cast<double>(c.n_beta), 16.0, 1e-12);
+    if (c.n_elec != c.Z_sum - c.charge) {
+      std::fprintf(stderr, "FAIL CO3 electron count formula n_elec=%d Z_sum=%d charge=%d\n",
+                   c.n_elec, c.Z_sum, c.charge);
+      ++g_fail;
+    }
+    if (!(c.Vnn > 50.0)) {
+      std::fprintf(stderr, "FAIL CO3 Vnn=%g should be nuclear-only repulsion\n", c.Vnn);
+      ++g_fail;
+    } else {
+      std::printf("ok   CO3 Vnn=%.4f (nuclear, charge is electronic)\n", c.Vnn);
+    }
+    expect_near("CO3 HF/STO-3G E_HF", c.E, -258.30, 0.8);
+    // Planar D3h in xy: some occupied MO odd in z (π).
+    bool node = false;
+    for (int mo = 8; mo < c.nmo && !node; ++mo) {
+      if (c.occ[static_cast<size_t>(mo)] < 0.5) continue;
+      const double pz = hf::psi_mol(c, mo, 0.0, 0.0, 1.0);
+      const double pzm = hf::psi_mol(c, mo, 0.0, 0.0, -1.0);
+      if (pz * pzm < 0.0 && std::fabs(pz) > 1e-4) node = true;
+    }
+    if (!node) {
+      std::fprintf(stderr, "FAIL CO3 occupied π should be odd in z\n");
+      ++g_fail;
+    } else {
+      std::printf("ok   CO3 occupied π nodal (odd in z)\n");
+    }
+  }
+
   if (g_fail) {
     std::fprintf(stderr, "\n%d check(s) failed\n", g_fail);
     return 1;
