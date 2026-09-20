@@ -307,13 +307,14 @@ int main() {
 
   // ---- Molecules HF/STO-3G (CR-018) ----
   {
-    if (hf::mol_index("h2o") != hf::kMolH2O || hf::mol_index("O2") != hf::kMolO2 ||
-        hf::mol_index("CO2") != hf::kMolCO2 || hf::mol_index("co3^2-") != hf::kMolCO3 ||
-        hf::mol_index("nope") != -1) {
-      std::fprintf(stderr, "FAIL mol_index mapping\n");
+    if (hf::kNMolecules != 3 || hf::mol_index("h2o") != hf::kMolH2O ||
+        hf::mol_index("O2") != hf::kMolO2 || hf::mol_index("CO2") != hf::kMolCO2 ||
+        hf::mol_index("nope") != -1 || hf::mol_index("co3") != -1 ||
+        hf::mol_index("co3^2-") != -1 || hf::mol_index("carbonate") != -1) {
+      std::fprintf(stderr, "FAIL mol_index mapping (CO3 must be rejected)\n");
       ++g_fail;
     } else {
-      std::printf("ok   mol_index h2o/o2/co2/co3\n");
+      std::printf("ok   mol_index h2o/o2/co2 (CO3 rejected)\n");
     }
   }
   {
@@ -397,46 +398,6 @@ int main() {
       ++g_fail;
     } else {
       std::printf("ok   CO2 occupied π nodal plane\n");
-    }
-  }
-  {
-    const hf::MolHF& c = hf::molecule(hf::kMolCO3);
-    if (!c.converged) {
-      std::fprintf(stderr, "FAIL CO3 SCF did not converge\n");
-      ++g_fail;
-    } else {
-      std::printf("ok   CO3^2- SCF converged (%d iters)\n", c.iters);
-    }
-    expect_near("CO3 charge", static_cast<double>(c.charge), -2.0, 1e-12);
-    expect_near("CO3 Z_sum", static_cast<double>(c.Z_sum), 30.0, 1e-12);
-    expect_near("CO3 n_elec = Z_sum - charge", static_cast<double>(c.n_elec), 32.0, 1e-12);
-    expect_near("CO3 n_alpha", static_cast<double>(c.n_alpha), 16.0, 1e-12);
-    expect_near("CO3 n_beta", static_cast<double>(c.n_beta), 16.0, 1e-12);
-    if (c.n_elec != c.Z_sum - c.charge) {
-      std::fprintf(stderr, "FAIL CO3 electron count formula n_elec=%d Z_sum=%d charge=%d\n",
-                   c.n_elec, c.Z_sum, c.charge);
-      ++g_fail;
-    }
-    if (!(c.Vnn > 50.0)) {
-      std::fprintf(stderr, "FAIL CO3 Vnn=%g should be nuclear-only repulsion\n", c.Vnn);
-      ++g_fail;
-    } else {
-      std::printf("ok   CO3 Vnn=%.4f (nuclear, charge is electronic)\n", c.Vnn);
-    }
-    expect_near("CO3 HF/STO-3G E_HF", c.E, -258.30, 0.8);
-    // Planar D3h in xy: some occupied MO odd in z (π).
-    bool node = false;
-    for (int mo = 8; mo < c.nmo && !node; ++mo) {
-      if (c.occ[static_cast<size_t>(mo)] < 0.5) continue;
-      const double pz = hf::psi_mol(c, mo, 0.0, 0.0, 1.0);
-      const double pzm = hf::psi_mol(c, mo, 0.0, 0.0, -1.0);
-      if (pz * pzm < 0.0 && std::fabs(pz) > 1e-4) node = true;
-    }
-    if (!node) {
-      std::fprintf(stderr, "FAIL CO3 occupied π should be odd in z\n");
-      ++g_fail;
-    } else {
-      std::printf("ok   CO3 occupied π nodal (odd in z)\n");
     }
   }
 

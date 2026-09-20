@@ -1,4 +1,4 @@
-/* Atomic orbitals v0.5.0 — HF/STO-3G atoms + H₂ + molecules. WASM front end. */
+/* Atomic orbitals v0.5.1 — HF/STO-3G atoms + H₂ + molecules. WASM front end. */
 (() => {
   "use strict";
 
@@ -35,7 +35,7 @@
   const H2_R_EQ = 1.4;
   const H2_DURATION_MS = 5500;
   const SHELL_GRID = 84;
-  const ASSET_VER = "0.5.0";
+  const ASSET_VER = "0.5.1";
   const API_ORIGIN = "http://127.0.0.1:8787";
   const API_POLL_MS = 250;
   const HONESTY = "hydrogenic Z_eff approx — not exact multi-e";
@@ -46,7 +46,6 @@
     { id: "h2o", idx: 0, formula: "H₂O", charge: 0, multiplicity: 1, policy: "RHF" },
     { id: "o2", idx: 1, formula: "O₂", charge: 0, multiplicity: 3, policy: "UHF" },
     { id: "co2", idx: 2, formula: "CO₂", charge: 0, multiplicity: 1, policy: "RHF" },
-    { id: "co3", idx: 3, formula: "CO₃²⁻", charge: -2, multiplicity: 1, policy: "RHF" },
   ];
   const MO_KIND = ["1s", "2s", "2p_x", "2p_y", "2p_z", "σ_g", "σ_u*"];
   // Same fixed Slater-type table as src/wavefunction.hpp (1s,2s,2p,3s,3p,3d).
@@ -636,12 +635,9 @@
     const molHonesty = $("mol-honesty");
     if (molHonesty) {
       const cm = currentMol();
-      const extra = cm.id === "co3"
-        ? " CO₃²⁻ is the carbonate anion (charge −2), not neutral CO₃."
-        : "";
       molHonesty.innerHTML =
         `<strong>${HONESTY_MOL}</strong> ${cm.formula}: ${cm.policy}` +
-        `${cm.multiplicity === 3 ? " triplet" : " singlet"}. Basis STO-3G. Fixed geometry.${extra}`;
+        `${cm.multiplicity === 3 ? " triplet" : " singlet"}. Basis STO-3G. Fixed geometry.`;
     }
   }
 
@@ -694,7 +690,7 @@
       }
       $("facts").innerHTML = `
         <dt>formula</dt><dd>${mol.formula}</dd>
-        <dt>charge</dt><dd>${chs}${mol.id === "co3" ? " (carbonate anion, not neutral CO₃)" : ""}</dd>
+        <dt>charge</dt><dd>${chs}</dd>
         <dt>multiplicity</dt><dd>${mult} (${uhf ? "UHF" : "RHF"})</dd>
         <dt>n<sub>e</sub></dt><dd>${ne}</dd>
         <dt>method</dt><dd>${mol.policy} / STO-3G</dd>
@@ -711,8 +707,7 @@
       if (lead) {
         lead.innerHTML = `<strong>${mol.formula}</strong> charge ${chs}, ${mol.policy}` +
           `${mult === 3 ? " triplet" : " singlet"} / STO-3G. Canonical MO ` +
-          `<span class="math">ψ<sub>i</sub> = Σ_μ C<sub>μi</sub> χ_μ</span>. ${HONESTY_MOL}` +
-          (mol.id === "co3" ? " Carbonate anion CO₃²⁻ — not neutral CO₃." : "");
+          `<span class="math">ψ<sub>i</sub> = Σ_μ C<sub>μi</sub> χ_μ</span>. ${HONESTY_MOL}`;
       }
       const en = $("science-mol-energy");
       if (en) {

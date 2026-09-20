@@ -7,7 +7,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml"/>
   <link rel="icon" href="favicon.ico" sizes="any"/>
   <link rel="shortcut icon" href="favicon.ico"/>
-  <link rel="stylesheet" href="style.css?v=0.5.0"/>
+  <link rel="stylesheet" href="style.css?v=0.5.1"/>
 </head>
 <body>
   <header class="top">
@@ -19,7 +19,7 @@
       </p>
     </div>
     <div class="meta">
-      <span class="ver">v0.5.0</span>
+      <span class="ver">v0.5.1</span>
       <span class="who">Richard · personal</span>
       <span class="api-drive" id="api-drive" hidden>API drive: off</span>
     </div>
@@ -116,8 +116,7 @@
       <div id="mol-panel" hidden>
         <p class="disclaimer honesty" id="mol-honesty">
           <strong>Hartree–Fock / STO-3G — not exact; no correlation; not full CI.</strong>
-          Fixed experimental/textbook geometries. CO₃²⁻ is the <em>carbonate anion</em>
-          (charge −2), not neutral CO₃.
+          Fixed experimental/textbook geometries. Molecules: H₂O, O₂, CO₂.
         </p>
         <h2>Molecule</h2>
         <div id="mol-grid" class="element-grid mol-grid"></div>
@@ -204,7 +203,7 @@
         <p class="muted">
           This is not a planetary orbit. |ψ|² is the probability density of
           finding the electron. Full CI/CCSD, DFT, Z&gt;8, and 3-21G are out of
-          scope for v0.5.0.
+          scope for v0.5.1.
         </p>
       </div>
 
@@ -241,14 +240,13 @@
         </p>
         <p id="science-mol-lead">
           Multi-center STO-3G SCF. Closed-shell singlets are RHF; O₂ is UHF
-          triplet (³Σ_g⁻). CO₃²⁻ is the carbonate anion (charge −2).
+          triplet (³Σ_g⁻). Molecules: H₂O, O₂, CO₂ (Richard dropped CO₃).
         </p>
         <p id="science-mol-energy"></p>
         <p class="muted">
           Geometries are experimental or textbook (cited in the facts panel),
-          not HF-optimized. Gas-phase CO₃²⁻ has an unbound HOMO at this level —
-          that is a known HF/STO-3G limitation, not a gas-phase ion with solvent.
-          DFT, CI, and a free molecule builder (CR-005) are out of scope.
+          not HF-optimized. DFT, CI, and a free molecule builder (CR-005) are
+          out of scope.
         </p>
       </div>
     </aside>
@@ -256,10 +254,10 @@
 
   <footer class="bottom">
     Personal project for Richard / radls — not Lippert.
-    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · molecules · Z_eff legacy · WASM · v0.5.0
+    Hartree–Fock / STO-3G (H–O) · H₂ HF BO · molecules · Z_eff legacy · WASM · v0.5.1
   </footer>
 
-  <script src="hydrogen.js?v=0.5.0"></script>
-  <script src="app.js?v=0.5.0"></script>
+  <script src="hydrogen.js?v=0.5.1"></script>
+  <script src="app.js?v=0.5.1"></script>
 </body>
 </html>

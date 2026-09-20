@@ -1,6 +1,6 @@
 #pragma once
 // Hartree–Fock / SCF for Z = 1…8 (H–O), H₂, and fixed-geometry molecules
-// (CR-017 atoms/H₂; CR-018 H₂O, O₂, CO₂, CO₃²⁻). STO-3G only.
+// (CR-017 atoms/H₂; CR-018 H₂O, O₂, CO₂ — Richard dropped CO₃). STO-3G only.
 //
 // Policy:
 //   Closed shells (He, Be): RHF (Roothaan–Hall).
@@ -11,7 +11,7 @@
 //   H₂: RHF under Born–Oppenheimer; bonding/antibonding = occupied/virtual HF
 //   MOs. Not full CI.
 //   Molecules (CR-018): H₂O RHF singlet; O₂ UHF triplet (³Σ_g⁻); CO₂ RHF
-//   singlet; CO₃²⁻ RHF singlet (carbonate anion, charge −2 — not neutral CO₃).
+//   singlet. No CO₃ / carbonate.
 //
 // Honesty (atoms): "Hartree–Fock / STO-3G — not exact multi-e; no correlation."
 // Honesty (molecules): "Hartree–Fock / STO-3G — not exact; no correlation; not full CI."
@@ -31,15 +31,11 @@ constexpr const char* kHonestyH2Long =
     "Hartree–Fock / STO-3G under Born–Oppenheimer — not full CI / not exact H₂.";
 constexpr const char* kHonestyMol =
     "Hartree–Fock / STO-3G — not exact; no correlation; not full CI.";
-constexpr const char* kHonestyCo3 =
-    "Hartree–Fock / STO-3G — not exact; no correlation; not full CI. "
-    "CO3 is the carbonate anion CO3^2- (charge -2), not neutral CO3.";
 constexpr const char* kBasisName = "STO-3G";
-constexpr int kNMolecules = 4;
+constexpr int kNMolecules = 3;
 constexpr int kMolH2O = 0;
 constexpr int kMolO2 = 1;
 constexpr int kMolCO2 = 2;
-constexpr int kMolCO3 = 3;
 constexpr int kNbfMax = 5;  // Li–O: 1s,2s,2px,2py,2pz
 constexpr int kMoKind1s = 0;
 constexpr int kMoKind2s = 1;

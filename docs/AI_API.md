@@ -3,18 +3,17 @@
 Local JSON HTTP API so agents can call the **C++ orbital core** without the
 browser. **No authentication.** The process binds **127.0.0.1 only**.
 
-The web UI is **v0.5.0**. This API reports **`0.6.0-api`**.
+The web UI is **v0.5.1**. This API reports **`0.6.1-api`**.
 
 Default origin (browser poller and curl): **`http://127.0.0.1:8787`**. Localhost
 only — there is no remote endpoint.
 
 Units are atomic units (a₀ = 1, Hartree). **Default `method=hf`**: Hartree–Fock /
 STO-3G MOs for **Z = 1…8 (H–O)**, **H₂**, and the CR-018 molecules **H₂O, O₂,
-CO₂, CO₃²⁻**. Closed shells (He, Be) are **RHF**; open shells (Li, B, C, N, O)
+CO₂**. Closed shells (He, Be) are **RHF**; open shells (Li, B, C, N, O)
 are **UHF** (α MOs, report E_HF and ⟨S²⟩). H (Z=1) is the **exact hydrogenic 1s**
 (one-electron). H₂ is RHF under Born–Oppenheimer — **not full CI**. Molecules:
-H₂O and CO₂ RHF singlets; O₂ UHF triplet (report ⟨S²⟩); **CO₃²⁻ is the carbonate
-anion (charge −2), not neutral CO₃**.
+H₂O and CO₂ RHF singlets; O₂ UHF triplet (report ⟨S²⟩). Richard dropped **CO₃**.
 
 **Honesty bar (required):** `Hartree–Fock / STO-3G — not exact; no correlation; not full CI.`
 Atoms still use `… not exact multi-e; no correlation.` Basis is **STO-3G** only
@@ -50,7 +49,7 @@ POST is only accepted on `/v0/ui/set` and `/v0/ui/ack` (compute routes stay GET)
 
 | Method | Path | JSON |
 |--------|------|------|
-| GET | `/health` | `{ok, version, name, method_default, basis, honesty}` **0.6.0-api** |
+| GET | `/health` | `{ok, version, name, method_default, basis, honesty}` **0.6.1-api** |
 | GET | `/v0/modes` | `{modes:["atom","h2","molecule"], method_default:"hf", honesty, descriptions}` |
 | GET | `/v0/molecules` | `{molecules:[{id, formula, charge, multiplicity, policy, …}], honesty}` |
 | GET | `/v0/hf/info` | `{method, basis, policy:{H:…,He:RHF,…}, honesty, molecules}` alias `/v0/hf` |
@@ -58,7 +57,7 @@ POST is only accepted on `/v0/ui/set` and `/v0/ui/ack` (compute routes stay GET)
 | GET | `/v0/orbitals` | `{orbitals:[{n,l,m,id,name}, …]}` Z_eff UI grid |
 | GET | `/v0/elements` | `{elements:[{Z, symbol, name}, …], note}` Z = 1…8 (H–O) |
 | GET | `/v0/zeff?Z=&n=&l=` | `{Z, n, l, Z_eff, element, note}` Slater table |
-| GET | `/v0/energy?method=hf&Z=` | `{E_HF, hartree, eps, occ, mo, policy, S2, note}` optional `mo=` (default HOMO). `method=zeff` still needs `n=`. **Molecules:** `mode=molecule&molecule=h2o\|o2\|co2\|co3` |
+| GET | `/v0/energy?method=hf&Z=` | `{E_HF, hartree, eps, occ, mo, policy, S2, note}` optional `mo=` (default HOMO). `method=zeff` still needs `n=`. **Molecules:** `mode=molecule&molecule=h2o\|o2\|co2` (`co3` → 400) |
 | GET | `/v0/rmax?method=hf&Z=&mo=` | `{rmax_a0, …}` HF view box (also `mode=molecule`) |
 | GET | `/v0/expect_r?n=&l=&Z=` | Z_eff ⟨r⟩ only (closed form) |
 | GET | `/v0/psi?method=hf&Z=&mo=&x=&y=&z=` | `{re, im:0, E_HF, eps, …}` (also `mode=molecule`) |
@@ -96,7 +95,7 @@ POST is only accepted on `/v0/ui/set` and `/v0/ui/ack` (compute routes stay GET)
 | `R` | required for H₂ | overlap: `0 ≤ R ≤ 40`; ψ²/cloud: `0 < R ≤ 40` (a₀) |
 | `bonding` | `1` | `1` σ_g, `0` σ_u* |
 | `mode` | `atom` | `atom`, `h2`, or `molecule`. If `molecule=` is set without `mode`, the compute routes treat it as molecule |
-| `molecule` | — | `h2o`, `o2`, `co2`, `co3` (aliases: `water`, `carbonate`, `co3^2-`). Required for molecule mode |
+| `molecule` | — | `h2o`, `o2`, `co2` (aliases: `water`, `oxygen`, `carbon-dioxide`). Required for molecule mode. `co3` / carbonate → 400 (Richard dropped CO₃) |
 | `plane` | `1` (xz) | `0`/`xy`, `1`/`xz`, `2`/`yz` |
 | `width`,`height` | `64` | positive integers; **capped at 128** |
 | `grid` | `32` | isosurface sampling grid; clamped 16..96 (same as WASM) |
@@ -141,7 +140,8 @@ Honesty: `Hartree–Fock / STO-3G — not exact; no correlation; not full CI.`
 | h2o | H₂O | 0 | 1 | RHF | r_e(OH)=0.9572 Å, θ_e=104.52°. Benedict, Gailar, Plyler, J. Chem. Phys. **24**, 1139 (1956); NIST CCCBDB experimental equilibrium. C2v in the xz plane. |
 | o2 | O₂ | 0 | 3 | UHF | r_e=1.20752 Å. Huber & Herzberg, *Constants of Diatomic Molecules* (1979); NIST CCCBDB. Nuclei on z. Report ⟨S²⟩ (~2). |
 | co2 | CO₂ | 0 | 1 | RHF | Linear D∞h, r_e(C–O)=1.1621 Å. NIST CCCBDB (Graner & Wlodarczak compilation). C at origin, O on ±z. |
-| co3 | **CO₃²⁻** | **−2** | 1 | RHF | Planar D3h, r(C–O)=1.29 Å typical experimental carbonate (NIST CCCBDB / crystal structures, e.g. calcite ~1.28–1.29 Å). **Not a gas-phase r_e. Not neutral CO₃.** 32 electrons. Gas-phase dianion HOMO is unbound at HF/STO-3G (no solvent). |
+
+Richard dropped **CO₃** (CR-018 amend). `molecule=co3` returns 400.
 
 H₂ from CR-017 is unchanged (RHF BO, not full CI).
 
@@ -164,7 +164,7 @@ with that `rev`. If the API is down, polling fails quietly (chip **API drive:
 off**); there is no console-spam loop. H₂ mode forces **Z = 1** (H-only).
 Molecule mode forces **method=hf** (Z_eff is atom/H₂ only). Element picker is
 atom-only. Drive must switch element/MO under HF: `method=hf&Z=6&mo=3`, and
-molecules: `mode=molecule&molecule=co3&mo=0`.
+molecules: `mode=molecule&molecule=h2o&mo=0`.
 
 Default origin used by `app.js` (constant, not configurable in v0):
 
@@ -196,7 +196,7 @@ http://127.0.0.1:8787
 least one recognized field. Partial updates are OK. `Z` (1…8) or `element`
 (symbol or name) select the atom; `Z_eff` in the snapshot is computed from
 the current `(Z, n, ℓ)` table (read-only). Setting `mode=h2` forces `Z=1`. Setting `mode=molecule` forces `method=hf`.
-`molecule` is one of `h2o|o2|co2|co3`.
+`molecule` is one of `h2o|o2|co2` (`co3` → 400; Richard dropped CO₃).
 `reset_camera` is **one-shot**: the browser applies it, then clears the flag
 via `/v0/ui/ack`, or the next poll after it has been served auto-clears it
 (no extra rev bump).
@@ -212,7 +212,7 @@ cap). Both set and ack return the same JSON as `/v0/ui/state`.
 
 ```bash
 curl -s http://127.0.0.1:8787/health
-# {"ok":true,"version":"0.6.0-api","name":"hydrogen-orbitals","method_default":"hf","basis":"STO-3G",…}
+# {"ok":true,"version":"0.6.1-api","name":"hydrogen-orbitals","method_default":"hf","basis":"STO-3G",…}
 
 curl -s http://127.0.0.1:8787/v0/hf/info
 curl -s 'http://127.0.0.1:8787/v0/energy?method=hf&Z=2'
@@ -265,7 +265,7 @@ curl -s -X POST http://127.0.0.1:8787/v0/ui/set -d '{"mode":"atom","n":2,"l":1,"
 curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=atom&method=hf&Z=6&mo=3'
 curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=atom&Z=8&n=2&l=1&m=0&method=zeff'
 curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=h2&bonding=1&R=1.4&reset_camera=1'
-curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=molecule&molecule=co3&mo=0'
+curl -s 'http://127.0.0.1:8787/v0/ui/set?mode=molecule&molecule=h2o&mo=0'
 curl -s http://127.0.0.1:8787/v0/ui/state
 
 curl -s http://127.0.0.1:8787/v0/molecules
@@ -273,8 +273,10 @@ curl -s 'http://127.0.0.1:8787/v0/energy?mode=molecule&molecule=h2o'
 # H2O RHF/STO-3G E_HF ≈ −74.96 Ha
 curl -s 'http://127.0.0.1:8787/v0/energy?mode=molecule&molecule=o2'
 # O2 UHF triplet ⟨S²⟩ ≈ 2.01
+curl -s 'http://127.0.0.1:8787/v0/energy?mode=molecule&molecule=co2'
+# CO2 RHF/STO-3G E_HF ≈ −185.07 Ha
 curl -s 'http://127.0.0.1:8787/v0/energy?mode=molecule&molecule=co3'
-# CO3^2- charge -2, n_elec=32; not neutral CO3
+# {"error":"unknown molecule (expected h2o, o2, co2; CO3 was dropped)"}
 
 # 400
 curl -s http://127.0.0.1:8787/v0/energy
@@ -286,7 +288,7 @@ Pretty-print: pipe through `python3 -m json.tool`.
 ## WASM `cwrap` (in-browser agents)
 
 The page loads `hydrogen.js` / `hydrogen.wasm` via `HydrogenModule()`. After
-`await HydrogenModule({ locateFile: p => p + '?v=0.5.0' })`, exports are on the
+`await HydrogenModule({ locateFile: p => p + '?v=0.5.1' })`, exports are on the
 module both as **`Module._name`** (what `app.js` uses) and via **`Module.cwrap`**.
 `cwrap` takes the name **without** the leading underscore.
 
@@ -321,8 +323,8 @@ Atomic WASM exports take **`Z` (1…8)** after the quantum numbers. H₂ stays Z
 | `hf_h2_energy` | `double(double R)` | RHF/STO-3G E_HF(R) |
 | `hf_h2_psi` | `double(R, mo, x, y, z)` | mo 0 = bonding, 1 = antibonding |
 | `hf_h2_cloud` / `_shell` / `_slice` | HF H₂ sampling | |
-| `hf_mol_n` | `int(void)` | 4 (h2o, o2, co2, co3) |
-| `hf_mol_energy` / `_eps` / `_occ` / `_psi` / `_s2` | `(int mol, …)` | mol 0=h2o, 1=o2, 2=co2, 3=co3 |
+| `hf_mol_n` | `int(void)` | 3 (h2o, o2, co2) |
+| `hf_mol_energy` / `_eps` / `_occ` / `_psi` / `_s2` | `(int mol, …)` | mol 0=h2o, 1=o2, 2=co2 |
 | `hf_mol_cloud` / `_shell` / `_slice` | same pattern as hf_atom_* with `(mol, mo, …)` | |
 | `hf_mol_natom` / `_nZ` / `_nx` / `_ny` / `_nz` | nuclei | |
 | `malloc` / `free` | `void*(size)` / `void(ptr)` | heap for cloud/slice buffers |

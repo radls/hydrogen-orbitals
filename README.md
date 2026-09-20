@@ -1,21 +1,22 @@
 # Hydrogen orbitals
 
-**Version 0.5.0** — personal project for Richard / radls. Not Lippert.
+**Version 0.5.1** — personal project for Richard / radls. Not Lippert.
 
 A small browser app that evaluates **Hartree–Fock / STO-3G** molecular orbitals
 as the probability density **|ψ<sub>i</sub>(r)|²**, not Bohr planetary orbits.
-**Z = 1…8 (H–O)** plus **H₂**, **H₂O**, **O₂**, **CO₂**, and **CO₃²⁻**.
+**Z = 1…8 (H–O)** plus **H₂**, **H₂O**, **O₂**, and **CO₂**.
 Default **method=hf**: closed shells (He, Be) are **RHF**;
 open shells (Li, B, C, N, O) are **UHF** (α MOs; E_HF and ⟨S²⟩). H (Z=1) is
-the exact one-electron 1s. Molecules: H₂O/CO₂ RHF singlets; O₂ UHF triplet;
-**CO₃²⁻ is the carbonate anion (charge −2), not neutral CO₃.**
+the exact one-electron 1s. Molecules: H₂O/CO₂ RHF singlets; O₂ UHF triplet.
+Richard dropped **CO₃** (CR-018 amend).
 **Honesty:** Hartree–Fock / STO-3G — not exact; no correlation; not full CI.
 Toggle **Z_eff hydrogenic** for the CR-004 Slater cartoons (atoms/H₂ only).
 The wavefunction is computed in C++ and compiled to WebAssembly.
 
 v0.2.0 added an **H₂ bond** mode. **v0.4.0** replaced the default atomic
-picture with real HF/STO-3G MOs. **v0.5.0** adds fixed-geometry molecules.
-A local **AI API** (`./ho-api`, **0.6.0-api**, see `docs/AI_API.md`) is
+picture with real HF/STO-3G MOs. **v0.5.0** adds fixed-geometry molecules;
+**v0.5.1** drops CO₃.
+A local **AI API** (`./ho-api`, **0.6.1-api**, see `docs/AI_API.md`) is
 available for agents.
 
 ## What it is
@@ -49,11 +50,10 @@ Fixed geometries (experimental or textbook; cited in code and `docs/AI_API.md`):
 | h2o | H₂O | 0 | RHF singlet | r(OH)=0.9572 Å, ∠HOH=104.52° (Benedict, Gailar, Plyler 1956 / CCCBDB) |
 | o2 | O₂ | 0 | UHF triplet | r_e=1.20752 Å (Huber & Herzberg / CCCBDB); report ⟨S²⟩ |
 | co2 | CO₂ | 0 | RHF singlet | linear, r(C–O)=1.1621 Å (CCCBDB) |
-| co3 | **CO₃²⁻** | **−2** | RHF singlet | planar D3h, r(C–O)=1.29 Å (carbonate / CCCBDB); not neutral CO₃ |
 
-**Hartree–Fock / STO-3G — not exact; no correlation; not full CI.** Gas-phase
-CO₃²⁻ has an unbound HOMO at this level (no continuum solvent). No geometry
-optimization UI (CR-005 is out of scope).
+**Hartree–Fock / STO-3G — not exact; no correlation; not full CI.** Richard
+dropped CO₃ (CR-018 amend). No geometry optimization UI (CR-005 is out of
+scope).
 
 ## H₂ bond (HF / STO-3G)
 
@@ -81,7 +81,7 @@ That runs `em++ -O3` on `src/hydrogen.cpp` + `src/hf.cpp` and writes
 `hydrogen.js` + `hydrogen.wasm` next to `index.html`.
 
 Native sanity checks of the closed forms, HF/STO-3G energies, nodes, H₂, and
-the four CR-018 molecules:
+the CR-018 molecules (H₂O, O₂, CO₂):
 
 ```bash
 make test
@@ -90,9 +90,9 @@ make test
 ## Local AI API
 
 A small native HTTP server (`ho-api`) exposes the same C++ core as JSON on
-`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.5.0**;
-the API reports `0.6.0-api`. See **`docs/AI_API.md`** for endpoints, HF policy
-(RHF/UHF), molecules (`/v0/molecules`, `mode=molecule&molecule=h2o|o2|co2|co3`),
+`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.5.1**;
+the API reports `0.6.1-api`. See **`docs/AI_API.md`** for endpoints, HF policy
+(RHF/UHF), molecules (`/v0/molecules`, `mode=molecule&molecule=h2o|o2|co2`),
 curl examples, the UI drive (`/v0/ui/set` with `method`, `Z`, `mo`, `molecule`),
 and the in-browser WASM `cwrap` names.
 

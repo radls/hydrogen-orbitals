@@ -1027,8 +1027,8 @@ void scf_rhf_mol(MolHF& out, const std::vector<double>& S, const std::vector<dou
     const double mix = (n >= 18) ? 0.25 : 0.35;
     if (it < 16) mix_P(n, P.data(), Pold.data(), mix);
     const double dP = density_rms(n, P.data(), Pold.data());
-    // Molecules (esp. gas-phase anions) can sit at a tight energy with a
-    // noisier density; 1e-7 Ha or three stable energy steps is enough.
+    // Larger systems can sit at a tight energy with a noisier density;
+    // 1e-7 Ha or three stable energy steps is enough.
     if (it > 3 && std::fabs(E - Eold) < 1e-7) ++e_stable;
     else e_stable = 0;
     if (it > 3 && ((std::fabs(E - Eold) < 1e-7 && dP < 1e-5) || e_stable >= 3)) {
@@ -1183,35 +1183,11 @@ MolHF make_mol_shell(int idx) {
     m.honesty = kHonestyMol;
     const double r = A_to_a0(1.1621);
     m.nuclei = {{6, 0.0, 0.0, 0.0}, {8, 0.0, 0.0, -r}, {8, 0.0, 0.0, r}};
-  } else {
-    // CO₃²⁻ planar D3h. r(C–O)=1.29 Å typical experimental carbonate
-    // (crystal structures, e.g. calcite ~1.28–1.29 Å; NIST CCCBDB ion data /
-    // textbook). Not a gas-phase r_e. Charge −2 (32 electrons), not neutral CO₃.
-    m.id = "co3";
-    m.formula = "CO3^2-";
-    m.formula_unicode = "CO₃²⁻";
-    m.charge = -2;
-    m.multiplicity = 1;
-    m.uhf = false;
-    m.geom_cite =
-        "Planar D3h; r(C–O)=1.29 Å typical experimental carbonate "
-        "(NIST CCCBDB / crystal structures, e.g. calcite ~1.28–1.29 Å). "
-        "Charge -2 (carbonate anion), not neutral CO3.";
-    m.honesty = kHonestyCo3;
-    const double r = A_to_a0(1.29);
-    const double s120 = std::sin(2.0 * kPi / 3.0);
-    const double c120 = std::cos(2.0 * kPi / 3.0);
-    m.nuclei = {
-        {6, 0.0, 0.0, 0.0},
-        {8, r, 0.0, 0.0},
-        {8, r * c120, r * s120, 0.0},
-        {8, r * c120, -r * s120, 0.0},
-    };
   }
   m.natom = static_cast<int>(m.nuclei.size());
   m.Z_sum = 0;
   for (const Nucleus& a : m.nuclei) m.Z_sum += a.Z;
-  // n_elec = Σ Z_atom − charge  (charge = −2 for CO₃²⁻ → 32 electrons).
+  // n_elec = Σ Z_atom − charge (neutral CR-018 molecules: charge = 0).
   m.n_elec = m.Z_sum - m.charge;
   const int twoS = m.multiplicity - 1;
   m.n_alpha = (m.n_elec + twoS) / 2;
@@ -1304,21 +1280,18 @@ int mol_index(const char* id) {
   if (s == "h2o" || s == "water") return kMolH2O;
   if (s == "o2" || s == "oxygen") return kMolO2;
   if (s == "co2" || s == "carbon-dioxide" || s == "carbondioxide") return kMolCO2;
-  if (s == "co3" || s == "co3^2-" || s == "co32-" || s == "co3-2" || s == "carbonate" ||
-      s == "co3(2-)")
-    return kMolCO3;
   return -1;
 }
 
 const char* mol_id_at(int idx) {
   if (idx < 0 || idx >= kNMolecules) return "";
-  static const char* ids[kNMolecules] = {"h2o", "o2", "co2", "co3"};
+  static const char* ids[kNMolecules] = {"h2o", "o2", "co2"};
   return ids[idx];
 }
 
 const char* mol_formula_at(int idx) {
   if (idx < 0 || idx >= kNMolecules) return "";
-  static const char* f[kNMolecules] = {"H2O", "O2", "CO2", "CO3^2-"};
+  static const char* f[kNMolecules] = {"H2O", "O2", "CO2"};
   return f[idx];
 }
 

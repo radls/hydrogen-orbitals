@@ -61,7 +61,7 @@ void hf_mol_slice(int mol, int mo, int square, int plane, int width, int height,
 
 namespace {
 
-constexpr const char* kApiVersion = "0.6.0-api";
+constexpr const char* kApiVersion = "0.6.1-api";
 constexpr const char* kApiName = "hydrogen-orbitals";
 constexpr int kDefaultPort = 8787;
 constexpr int kCloudCap = 2000;
@@ -543,7 +543,9 @@ static int parse_mol_idx(const Query& q) {
   const std::string* id = qget(q, "molecule");
   if (!id) throw HttpError{400, "missing parameter molecule"};
   const int idx = hf::mol_index(id->c_str());
-  if (idx < 0) throw HttpError{400, "unknown molecule (expected h2o, o2, co2, co3)"};
+  if (idx < 0) {
+    throw HttpError{400, "unknown molecule (expected h2o, o2, co2; CO3 was dropped)"};
+  }
   return idx;
 }
 
@@ -729,7 +731,7 @@ static std::string handle_modes() {
   s += json_escape(hf::kHonesty);
   s += "\",\"h2\":\"Default H₂ RHF/STO-3G under Born–Oppenheimer (H only). Bonding/antibonding = occupied/virtual HF MOs. method=zeff keeps the LCAO 1s cartoon. ";
   s += json_escape(hf::kHonestyH2Long);
-  s += "\",\"molecule\":\"Fixed-geometry HF/STO-3G: H2O (RHF singlet), O2 (UHF triplet), CO2 (RHF singlet), CO3^2- carbonate anion (RHF singlet, charge -2 — not neutral CO3). ";
+  s += "\",\"molecule\":\"Fixed-geometry HF/STO-3G: H2O (RHF singlet), O2 (UHF triplet), CO2 (RHF singlet). CO3 was dropped. ";
   s += json_escape(hf::kHonestyMol);
   s += "\"}}";
   return s;
@@ -790,7 +792,7 @@ static std::string handle_hf_info() {
   s += "\"H\":\"exact hydrogenic 1s (one-electron); STO-3G HF E ≈ −0.4666 Ha vs exact −0.5\",";
   s += "\"H2\":\"";
   s += json_escape(hf::kHonestyH2Long);
-  s += "\",\"molecules\":\"H2O RHF singlet; O2 UHF triplet (report ⟨S²⟩); CO2 RHF singlet; CO3^2- carbonate anion (charge -2, not neutral CO3). ";
+  s += "\",\"molecules\":\"H2O RHF singlet; O2 UHF triplet (report ⟨S²⟩); CO2 RHF singlet. CO3 was dropped. ";
   s += json_escape(hf::kHonestyMol);
   s += "\"}";
   return s;
@@ -1639,7 +1641,9 @@ static std::string handle_ui_set(const Query& q) {
   }
   if (const std::string* v = qget(q, "molecule")) {
     const int idx = hf::mol_index(v->c_str());
-    if (idx < 0) throw HttpError{400, "unknown molecule (expected h2o, o2, co2, co3)"};
+    if (idx < 0) {
+      throw HttpError{400, "unknown molecule (expected h2o, o2, co2; CO3 was dropped)"};
+    }
     next.molecule = hf::mol_id_at(idx);
     if (!qget(q, "mode")) next.mode = "molecule";
     any = true;
