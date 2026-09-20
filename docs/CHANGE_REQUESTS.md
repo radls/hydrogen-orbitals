@@ -29,7 +29,7 @@ Land Mac + box; no push unless asked.
 | CR-014 | 2026-09-20 | done | `34d534b` | Doc nit: CR-003-SPEC.md historical / refresh versions. |
 | CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
 | CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
-| CR-017 | 2026-09-20 | done (smoke) | box local | Hartree–Fock / STO-3G for H–O + H₂. ACCEPT pending Scientist EUT. |
+| CR-017 | 2026-09-20 | done (smoke) | `7492c22` | Hartree–Fock / STO-3G for H–O + H₂. ACCEPT pending Scientist EUT. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -173,7 +173,7 @@ Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `doc
 
 - **Opened:** 2026-09-20 (Richard via Alpha)
 - **Closed (smoke):** 2026-09-20
-- **Status:** done (smoke). **ACCEPT pending Scientist EUT.**
+- **Status:** done (smoke). Mac land `7492c22` (no push). **ACCEPT pending Scientist EUT.**
 - **Request:** Replace Slater Z_eff hydrogenic cartoons with real HF/SCF for visualization + API.
   - Atoms Z=1…8 (n≤3 UI window): RHF closed shells; UHF open shells (policy documented). Basis STO-3G (name in UI/API). Canonical HF MOs as |ψ|²/sign(ψ). Report ε_i and E_HF. Honesty: “Hartree–Fock / STO-3G — not exact multi-e; no correlation.”
   - H₂: HF BO R-scan; bonding/antibonding from HF MOs; not full CI — say so. Element H-only.
