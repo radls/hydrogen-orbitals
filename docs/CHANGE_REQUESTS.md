@@ -15,7 +15,7 @@ Land Mac + box; no push unless asked.
 | id | date | status | commit | request |
 |----|------|--------|--------|---------|
 | CR-001 | 2026-09-19 | done | `42413b6` | Plot origin off the view screen; center it (atomic + H₂). |
-| CR-002 | 2026-09-19 | done | pending | Usability / visual barrier pass (v0.2.2). |
+| CR-002 | 2026-09-19 | done | `6ed46de` | Usability / visual barrier pass (v0.2.2). |
 | CR-003 | 2026-09-19 | open | — | AI API v0 — local API for agents + `docs/AI_API.md`. |
 | CR-004 | 2026-09-19 | deferred | — | Multi-element orbitals (roadmap). |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
@@ -33,7 +33,7 @@ Land Mac + box; no push unless asked.
 
 - **Opened:** 2026-09-19 (Richard via Alpha)
 - **Closed:** 2026-09-19
-- **Status:** done (UI verified; commit pending land)
+- **Status:** done (UI verified; fix commit `6ed46de`)
 - **Verify:** atomic 2p_z cloud + rotate/zoom/reset; 3d_z² iso 4352 pts; H₂ antibonding copy; sliders hide. Shots: `shots/cr002-*.png`.
 - **Request:** Interact with UI; fix anything that blocks understanding or use (layout, labels, camera, controls, mobile, performance). Keep science honest (probability density).
 - **Test add (Richard via Alpha, 2026-09-19):** Physically move the object in the view — drag to rotate/orbit, zoom/pan if available, Reset view; confirm origin stays meaningful and nothing clips off-screen. Not only n/ℓ/m toggles.
