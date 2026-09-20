@@ -8,7 +8,7 @@ Land Mac + box; no push unless asked.
 
 ## Product vision (long-term — document, not full build yet)
 
-1. Orbitals for **all elements** (beyond H) — approximate / basis-set approach TBD (CR-004).
+1. Orbitals for **all elements** (beyond H) — CR-004 scoped first: n≤3, Z=1…8 with Z_eff honesty (**ready** after 009–011).
 2. **Dynamic molecule building** UI + model (CR-005).
 3. **API for AI** to leverage the compute/visualizer (CR-003 v0 now; expand later).
 
@@ -17,10 +17,18 @@ Land Mac + box; no push unless asked.
 | CR-001 | 2026-09-19 | done | `42413b6` | Plot origin off the view screen; center it (atomic + H₂). |
 | CR-002 | 2026-09-19 | done | `6ed46de` | Usability / visual barrier pass (v0.2.2). |
 | CR-003 | 2026-09-19 | done | `352f3b5` | AI API v0 — local API for agents + `docs/AI_API.md`. |
-| CR-004 | 2026-09-19 | deferred | — | Multi-element orbitals (roadmap). |
+| CR-004 | 2026-09-20 | ready | — | Multi-element n≤3 orbitals Z=1…8 (H–O); unblocked after CR-009–011. |
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
 | CR-007 | 2026-09-20 | done | `77f9cda` | Cloud density too high — reduce default so structure is readable. |
 | CR-008 | 2026-09-20 | done | `77f9cda` | Origin still not centered in the viewport (re-debug camera). |
+| CR-009 | 2026-09-20 | done | pending | UI↔API drive bridge — API drives live visualizer. |
+| CR-010 | 2026-09-20 | done | pending | GET /v0/expect_r?n=&l= closed-form ⟨r⟩. |
+| CR-011 | 2026-09-20 | done | pending | HTTP slice / isosurface (not only /v0/cloud). |
+| CR-012 | 2026-09-20 | done | pending | Favicon 404. |
+| CR-013 | 2026-09-20 | done | pending | Doc: unblock CR-004 after 009–011. |
+| CR-014 | 2026-09-20 | done | pending | Doc nit: CR-003-SPEC.md historical / refresh versions. |
+| CR-015 | 2026-09-20 | done | pending | UI: sidebar controls below fold. |
+| CR-016 | 2026-09-20 | done | pending | Gate WebGL/debug probe readback. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -49,10 +57,17 @@ Land Mac + box; no push unless asked.
 - **Fix:** Native C++ HTTP server `src/api.cpp` + `make api` → `./ho-api [--port 8787]`. Binds 127.0.0.1, CORS open, no auth. Reuses `wavefunction.hpp` and cloud sampling from `hydrogen.cpp` (no emscripten). App UI **0.2.3**; API version **0.3.0-api**. Doc: `docs/AI_API.md` (curl + WASM cwrap names).
 - **Verify:** `curl http://127.0.0.1:8787/health` → `{ok, version:"0.3.0-api", name}`; energy n=1 (−0.5 Ha); 1s ψ(0)=1/√π; cloud cap 2000; H₂ S(2), σ_g/σ_u* midpoint, nuclei in cloud JSON.
 
-## CR-004 — Multi-element orbitals (backlog)
-- **Opened:** 2026-09-19 (Richard via Alpha)
-- **Status:** deferred (roadmap only; no full build yet)
-- **Request:** Orbitals for all elements beyond H; approximate/basis-set approach TBD.
+## CR-004 — Multi-element orbitals n≤3, Z=1…8 (queued)
+
+- **Opened:** 2026-09-19 (Richard via Alpha); **scoped 2026-09-20**
+- **Status:** ready (unblocked 2026-09-20 — CR-009–011 implemented; Z_eff honesty bar unchanged). Do not start until Alpha/Richard greenlight after Scientist EUT on 009–011 if they want a hold; otherwise next after this land.
+- **Request (scoped):** Electron orbitals with **n≤3** for **all elements up to oxygen** (Z=1…8: H, He, Li, Be, B, C, N, O).
+  - UI: pick element + orbital (1s, 2s, 2p, 3s, 3p, 3d as applicable for n≤3)
+  - Theory honesty: multi-electron is **not** exact H; use stated approximation (e.g. hydrogenic with Z_eff / Slater-type screening); label clearly in UI + `docs/AI_API.md` /modes
+  - C++/WASM compute; API exposes element+orbital; UI↔API drive (CR-009) must work for element switch
+  - Usable/meaningful visuals; Scientist does UI+API EUT for accept
+- **Queue order:** CR-009 → CR-010 → CR-011 → **then CR-004**.
+
 
 ## CR-005 — Dynamic molecule builder (backlog)
 - **Opened:** 2026-09-19 (Richard via Alpha)
@@ -78,3 +93,72 @@ Land Mac + box; no push unless asked.
 - **Verify:** origin on H/V midlines after load, rotate, Reset. Shots: `shots/cr008-centered-reset.png`, `shots/cr007-008-hero.png`.
 - **Accept:** Scientist ACCEPT (physics + usability) 2026-09-20 via Alpha.
 
+
+
+## CR-009 — UI↔API drive bridge (priority)
+
+- **Opened:** 2026-09-20 (Scientist EUT via Alpha)
+- **Closed:** 2026-09-20
+- **Status:** done (box local; Scientist EUT pending)
+- **Request:** HTTP API is compute-only; app.js never talks to :8787. Scientist must set mode/orbital/H₂ R+bonding/viz/reset camera (and get state) so API drives the live visualizer. Push or poll OK for v0.
+- **Fix:** `ho-api` holds desired+applied UI state (`GET /v0/ui/state`, `GET|POST /v0/ui/set`, `GET|POST /v0/ui/ack`). POST support added. Browser polls `http://127.0.0.1:8787/v0/ui/state` every 250 ms (fail-soft), applies on `rev` bump, one-shot `reset_camera`, optional “API drive: on/off” chip. App **0.2.4**; API **0.3.1-api**.
+- **Verify:** `curl` set/state/health (smoke). Scientist EUT for live visualizer.
+
+## CR-010 — GET /v0/expect_r (nice)
+
+- **Opened:** 2026-09-20 (Scientist EUT via Alpha)
+- **Closed:** 2026-09-20
+- **Status:** done (box local; Scientist EUT pending)
+- **Request:** `GET /v0/expect_r?n=&l=` closed-form ⟨r⟩ parity with UI.
+- **Fix:** `{n,l,expect_r_a0}` via `hydro::expect_r` = [3n² − ℓ(ℓ+1)] / 2.
+
+## CR-011 — HTTP slice / isosurface (nice)
+
+- **Opened:** 2026-09-20 (Scientist EUT via Alpha)
+- **Closed:** 2026-09-20
+- **Status:** done (box local; Scientist EUT pending)
+- **Request:** HTTP slice and isosurface endpoints (not only `/v0/cloud`).
+- **Fix:** `GET /v0/slice`, `/v0/shell` (`/v0/isosurface` alias), `/v0/h2/slice`, `/v0/h2/shell` reuse `hydro_slice` / `hydro_shell` / `h2_*`. Slice dim cap 128; shell points cap 2000.
+
+
+## CR-009 — UI↔API drive bridge (priority)
+
+Implemented: `GET/POST /v0/ui/state|set|ack`; browser polls :8787 ~250ms; chip “API drive”. API **0.3.1-api**, UI **0.2.4**. Scientist EUT for accept.
+
+## CR-010 — GET /v0/expect_r
+
+Implemented: `{n,l,expect_r_a0}` via `hydro::expect_r` = [3n²−ℓ(ℓ+1)]/2. Scientist EUT.
+
+## CR-011 — HTTP slice / isosurface
+
+Implemented: `/v0/slice`, `/v0/shell` (+ H₂ variants). Caps documented in `docs/AI_API.md`. Scientist EUT.
+
+## CR-012 — Favicon 404
+
+- **Opened:** 2026-09-20 (Scientist via Alpha)
+- **Status:** done
+- **Fix:** `favicon.svg` + `favicon.ico`; `<link rel="icon">` in `index.html`.
+
+## CR-013 — Doc: unblock CR-004
+
+- **Opened:** 2026-09-20 (Scientist via Alpha)
+- **Status:** done
+- **Fix:** CR-004 table/status → **ready** (Z_eff honesty bar unchanged). Start only when queued work after this land is requested / greenlit.
+
+## CR-014 — Doc nit CR-003-SPEC.md
+
+- **Opened:** 2026-09-20 (Scientist via Alpha)
+- **Status:** done
+- **Fix:** Historical banner; current contract is `docs/AI_API.md` (UI v0.2.4 / API 0.3.1-api).
+
+## CR-015 — Sidebar controls below fold
+
+- **Opened:** 2026-09-20 (Scientist via Alpha)
+- **Status:** done
+- **Fix:** Tighter panel padding/heading gaps; sticky “more controls ↓” when picker overflows.
+
+## CR-016 — WebGL / debug readback (low)
+
+- **Opened:** 2026-09-20 (Scientist via Alpha)
+- **Status:** done
+- **Fix:** Hidden `#probe` JSON (extra WASM evals each sample) only when `?probe=1`. No per-frame `readPixels` in app.js.

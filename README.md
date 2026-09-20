@@ -1,6 +1,6 @@
 # Hydrogen orbitals
 
-**Version 0.2.3** — personal project for Richard / radls. Not Lippert.
+**Version 0.2.4** — personal project for Richard / radls. Not Lippert.
 
 A small browser app that evaluates hydrogen **electron orbitals** as the
 probability density **|ψ<sub>nlm</sub>(r,θ,φ)|²**, not Bohr planetary orbits.
@@ -11,9 +11,11 @@ or isosurface and a 2D planar slice.
 v0.2.0 added an **H₂ bond** mode: an LCAO illustration of two H 1s orbitals
 approaching to form a σ molecular orbital. v0.2.2 was a usability pass
 (brighter clouds, denser isosurfaces, framing, bonding/antibonding copy).
-**v0.2.3** tunes default cloud density for readability and locks the layout
-height so the plot origin stays centered in the visible viewport. A local
-**AI API** (`./ho-api`, see `docs/AI_API.md`) is available for agents.
+**v0.2.4** tunes default cloud density for readability and locks the layout
+height so the plot origin stays centered in the visible viewport. **v0.2.4**
+adds a UI↔API drive bridge (the local API can set the live visualizer), plus
+HTTP ⟨r⟩ / slice / isosurface. A local **AI API** (`./ho-api`, see
+`docs/AI_API.md`) is available for agents.
 
 ## What it is
 
@@ -91,9 +93,9 @@ make test
 ## Local AI API
 
 A small native HTTP server (`ho-api`) exposes the same C++ core as JSON on
-`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.2.3**;
-the API reports `0.3.0-api`. See **`docs/AI_API.md`** for endpoints, curl
-examples, and the in-browser WASM `cwrap` names.
+`http://127.0.0.1:8787` (localhost only, no auth). The web UI is **v0.2.4**;
+the API reports `0.3.1-api`. See **`docs/AI_API.md`** for endpoints, curl
+examples, the UI drive (`/v0/ui/set`), and the in-browser WASM `cwrap` names.
 
 ```bash
 make api          # uses ~/.local/bin/g++ when present (or g++ / Apple clang++)

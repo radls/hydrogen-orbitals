@@ -1,4 +1,4 @@
-# Hydrogen orbitals v0.2.2 (API reports 0.3.0-api)
+# Hydrogen orbitals v0.2.4 (API reports 0.3.1-api)
 # WASM: source /home/box/.local/emsdk/emsdk_env.sh
 # Native API: user-space g++ (~/.local/bin/g++) — no emscripten.
 EMCC ?= emcc

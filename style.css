@@ -77,6 +77,16 @@ body {
   font-size: 0.78rem;
 }
 
+.api-drive {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.api-drive.on {
+  color: var(--gold);
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 320px);
@@ -89,11 +99,18 @@ body {
 }
 
 .panel {
-  padding: 1rem 1.1rem 1.4rem;
+  padding: 0.7rem 0.95rem 1.1rem;
   background: var(--bg-panel);
   border-right: 1px solid var(--line);
   overflow: auto;
   min-height: 0;
+  /* Scroll affordance: fade at bottom so Mode/Orbital stack is obviously scrollable */
+  background-image: linear-gradient(to top, rgba(12,13,16,0.92), transparent 2.2rem);
+  background-repeat: no-repeat;
+  background-position: bottom;
+  background-size: 100% 2.4rem;
+  background-attachment: local;
+  scrollbar-gutter: stable;
 }
 
 .side {
@@ -108,7 +125,7 @@ body {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--gold-dim);
-  margin: 1.1rem 0 0.55rem;
+  margin: 0.75rem 0 0.4rem;
 }
 
 .panel h2:first-child { margin-top: 0.15rem; }
@@ -406,3 +423,17 @@ body {
   .top { flex-direction: column; align-items: flex-start; }
   .meta { align-items: flex-start; }
 }
+
+.panel-scroll-hint {
+  display: none;
+  position: sticky;
+  bottom: 0;
+  margin: 0.4rem -0.95rem -1.1rem;
+  padding: 0.35rem 0.95rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: linear-gradient(transparent, var(--bg-panel) 35%);
+  pointer-events: none;
+}
+.picker.overflowing .panel-scroll-hint { display: block; }

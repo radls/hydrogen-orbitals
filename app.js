@@ -1,4 +1,4 @@
-/* Hydrogen orbitals v0.2.3 — thin JS + WebGL front end over the WASM module. */
+/* Hydrogen orbitals v0.2.4 — thin JS + WebGL front end over the WASM module. */
 (() => {
   "use strict";
 
@@ -24,7 +24,9 @@
   const H2_R_EQ = 1.4;
   const H2_DURATION_MS = 5500;
   const SHELL_GRID = 84;
-  const ASSET_VER = "0.2.3";
+  const ASSET_VER = "0.2.4";
+  const API_ORIGIN = "http://127.0.0.1:8787";
+  const API_POLL_MS = 250;
   const TAGLINE_ATOM =
     'Probability density <span class="math">|ψ<sub>nlm</sub>(r,θ,φ)|²</span> of the electron — not Bohr planetary orbits.';
   const TAGLINE_H2_BOND =
@@ -199,7 +201,9 @@
     }
   }
 
-  function setMode(mode) {
+  function setMode(mode, opts) {
+    if (mode !== "atom" && mode !== "h2") return;
+    const resetCam = !opts || opts.resetCam !== false;
     if (mode === state.mode) return;
     if (mode === "h2") {
       state.atomPlane = state.plane;
@@ -223,7 +227,7 @@
       btn.classList.toggle("on", Number(btn.dataset.plane) === state.plane);
     });
     syncH2Readout();
-    resetCamera();
+    if (resetCam) resetCamera();
     dirty = true;
   }
 
@@ -372,27 +376,24 @@
       lastSampleAt = performance.now();
     }
     setStatus(count ? `${prettyName()} · ${count.toLocaleString()} pts` : "no points");
-    const probe = $("probe") || Object.assign(document.createElement("pre"), { id: "probe" });
-    if (!probe.parentNode) {
-      probe.hidden = true;
-      document.body.appendChild(probe);
+    if (new URLSearchParams(location.search).has("probe")) {
+      const probe = $("probe") || Object.assign(document.createElement("pre"), { id: "probe" });
+      if (!probe.parentNode) {
+        probe.hidden = true;
+        document.body.appendChild(probe);
+      }
+      const R = state.mode === "h2" ? h2R() : 0;
+      probe.textContent = JSON.stringify({
+        status: $("status").textContent,
+        name: prettyName(),
+        count,
+        mode: state.mode,
+        bonding: state.bonding,
+        R,
+        vis: state.vis,
+        nlm: [state.n, state.l, state.m],
+      });
     }
-    const R = state.mode === "h2" ? h2R() : 0;
-    probe.textContent = JSON.stringify({
-      status: $("status").textContent,
-      name: prettyName(),
-      count,
-      mode: state.mode,
-      bonding: state.bonding,
-      R,
-      S: state.mode === "h2" ? h2Overlap(R) : null,
-      psi100: mod._hydro_psi_re(1, 0, 0, 1, 0, 0, 0),
-      E1: mod._hydro_energy(1),
-      h2mid: state.mode === "h2" ? mod._h2_psi2(R, state.bonding, 0, 0, 0) : null,
-      renderer: renderer && renderer.kind,
-      vis: state.vis,
-      nlm: [state.n, state.l, state.m],
-    });
   }
 
   function drawSliceNuclei(ctx, w, h, R, extent) {
@@ -885,6 +886,176 @@
     };
   }
 
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function invertSmoothstep(s) {
+    s = clamp(s, 0, 1);
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 40; i++) {
+      const mid = 0.5 * (lo + hi);
+      const sm = mid * mid * (3 - 2 * mid);
+      if (sm < s) lo = mid;
+      else hi = mid;
+    }
+    return 0.5 * (lo + hi);
+  }
+
+  function h2tFromR(R) {
+    const s = (Number(R) - H2_R_FAR) / (H2_R_EQ - H2_R_FAR);
+    return invertSmoothstep(s);
+  }
+
+  function flag01(v) {
+    if (v === true || v === 1 || v === "1" || v === "true") return 1;
+    return 0;
+  }
+
+  let lastDriveRev = 0;
+  let driveOn = false;
+  let driveBusy = false;
+
+  function setDriveChip(on) {
+    const el = $("api-drive");
+    if (!el) return;
+    driveOn = !!on;
+    el.textContent = driveOn ? "API drive: on" : "API drive: off";
+    el.classList.toggle("on", driveOn);
+    el.hidden = false;
+  }
+
+  function applyDriveState(d) {
+    if (!d || typeof d !== "object") return;
+    if (d.mode === "atom" || d.mode === "h2") {
+      setMode(d.mode, { resetCam: false });
+    }
+    if (d.n != null) state.n = clamp(Number(d.n) | 0, 1, 3);
+    if (d.l != null) state.l = Number(d.l) | 0;
+    if (d.m != null) state.m = Number(d.m) | 0;
+    if (state.l < 0) state.l = 0;
+    if (state.l >= state.n) state.l = state.n - 1;
+    if (state.m < -state.l) state.m = -state.l;
+    if (state.m > state.l) state.m = state.l;
+    if (d.real != null) state.real = flag01(d.real);
+    if (d.bonding != null) state.bonding = flag01(d.bonding);
+    if (d.R != null && Number.isFinite(Number(d.R))) {
+      state.h2t = h2tFromR(Number(d.R));
+      state.playing = false;
+    } else if (d.h2t != null && Number.isFinite(Number(d.h2t))) {
+      state.h2t = clamp(Number(d.h2t), 0, 1);
+      state.playing = false;
+    }
+    if (d.vis === "cloud" || d.vis === "shell") state.vis = d.vis;
+    if (d.square != null) state.square = flag01(d.square);
+    if (d.npoints != null) {
+      const np = Number(d.npoints);
+      if (Number.isFinite(np) && np >= 1) {
+        state.npoints = Math.round(clamp(np, 1000, 120000));
+      }
+    }
+    if (d.iso != null) {
+      let iso = Number(d.iso);
+      if (Number.isFinite(iso)) {
+        if (iso > 1 && iso <= 100) iso *= 0.01;
+        state.iso = clamp(iso, 0.02, 0.25);
+      }
+    }
+
+    const realEl = $("real-mode");
+    if (realEl) realEl.checked = !!state.real;
+    syncNlmSelects();
+    markNamed();
+    document.querySelectorAll("#h2-mo-seg button").forEach((b) => {
+      b.classList.toggle("on", Number(b.dataset.bonding) === state.bonding);
+    });
+    document.querySelectorAll("#square-seg button").forEach((b) => {
+      b.classList.toggle("on", Number(b.dataset.square) === state.square);
+    });
+    document.querySelectorAll("#vis-seg button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.vis === state.vis);
+    });
+    const np = $("npoints");
+    if (np) {
+      np.value = String(state.npoints);
+      const lab = $("npoints-val");
+      if (lab) lab.textContent = String(state.npoints);
+    }
+    const isoEl = $("iso");
+    if (isoEl) {
+      isoEl.value = String(Math.round(state.iso * 100));
+      const lab = $("iso-val");
+      if (lab) lab.textContent = state.iso.toFixed(2);
+    }
+    syncVisControls();
+    const picker = document.querySelector(".picker");
+    if (picker) {
+      const mark = () => picker.classList.toggle("overflowing", picker.scrollHeight > picker.clientHeight + 8);
+      mark();
+      picker.addEventListener("scroll", mark, { passive: true });
+      window.addEventListener("resize", mark);
+    }
+    syncModeCopy();
+    syncH2Readout();
+    if (d.reset_camera) resetCamera();
+    dirty = true;
+  }
+
+  function ackDrive(rev) {
+    const body = JSON.stringify({ rev });
+    const post = fetch(`${API_ORIGIN}/v0/ui/ack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      cache: "no-store",
+      mode: "cors",
+      credentials: "omit",
+    });
+    post.catch(() => {
+      fetch(`${API_ORIGIN}/v0/ui/ack?rev=${encodeURIComponent(rev)}`, {
+        cache: "no-store",
+        mode: "cors",
+        credentials: "omit",
+      }).catch(() => {});
+    });
+  }
+
+  async function pollUiDrive() {
+    if (driveBusy) return;
+    driveBusy = true;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 400);
+    try {
+      const res = await fetch(`${API_ORIGIN}/v0/ui/state`, {
+        cache: "no-store",
+        mode: "cors",
+        credentials: "omit",
+        signal: ac.signal,
+      });
+      if (!res.ok) throw new Error("drive");
+      const data = await res.json();
+      setDriveChip(true);
+      const rev = Number(data.rev);
+      if (!Number.isFinite(rev)) return;
+      if (rev < lastDriveRev) lastDriveRev = rev;
+      if (rev > lastDriveRev) {
+        applyDriveState(data.desired || data);
+        lastDriveRev = rev;
+        ackDrive(rev);
+      }
+    } catch {
+      setDriveChip(false);
+    } finally {
+      clearTimeout(timer);
+      driveBusy = false;
+    }
+  }
+
+  function startUiDrive() {
+    pollUiDrive();
+    setInterval(pollUiDrive, API_POLL_MS);
+  }
+
   function bindControls() {
     document.querySelectorAll("#mode-seg button").forEach((b) => {
       b.addEventListener("click", () => setMode(b.dataset.mode));
@@ -1067,6 +1238,7 @@
     syncVisControls();
     syncModeCopy();
     resetCamera();
+    startUiDrive();
     renderer = createRenderer($("gl"));
     if (typeof HydrogenModule !== "function") {
       setStatus("hydrogen.js missing — run make");
