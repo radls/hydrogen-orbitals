@@ -21,14 +21,14 @@ Land Mac + box; no push unless asked.
 | CR-005 | 2026-09-19 | deferred | — | Dynamic molecule builder UI + model. |
 | CR-007 | 2026-09-20 | done | `77f9cda` | Cloud density too high — reduce default so structure is readable. |
 | CR-008 | 2026-09-20 | done | `77f9cda` | Origin still not centered in the viewport (re-debug camera). |
-| CR-009 | 2026-09-20 | done | pending | UI↔API drive bridge — API drives live visualizer. |
-| CR-010 | 2026-09-20 | done | pending | GET /v0/expect_r?n=&l= closed-form ⟨r⟩. |
-| CR-011 | 2026-09-20 | done | pending | HTTP slice / isosurface (not only /v0/cloud). |
-| CR-012 | 2026-09-20 | done | pending | Favicon 404. |
-| CR-013 | 2026-09-20 | done | pending | Doc: unblock CR-004 after 009–011. |
-| CR-014 | 2026-09-20 | done | pending | Doc nit: CR-003-SPEC.md historical / refresh versions. |
-| CR-015 | 2026-09-20 | done | pending | UI: sidebar controls below fold. |
-| CR-016 | 2026-09-20 | done | pending | Gate WebGL/debug probe readback. |
+| CR-009 | 2026-09-20 | done | `34d534b` | UI↔API drive bridge — API drives live visualizer. |
+| CR-010 | 2026-09-20 | done | `34d534b` | GET /v0/expect_r?n=&l= closed-form ⟨r⟩. |
+| CR-011 | 2026-09-20 | done | `34d534b` | HTTP slice / isosurface (not only /v0/cloud). |
+| CR-012 | 2026-09-20 | done | `34d534b` | Favicon 404. |
+| CR-013 | 2026-09-20 | done | `34d534b` | Doc: unblock CR-004 after 009–011. |
+| CR-014 | 2026-09-20 | done | `34d534b` | Doc nit: CR-003-SPEC.md historical / refresh versions. |
+| CR-015 | 2026-09-20 | done | `34d534b` | UI: sidebar controls below fold. |
+| CR-016 | 2026-09-20 | done | `34d534b` | Gate WebGL/debug probe readback. |
 
 ## CR-001 — Center plot origin
 - **Opened:** 2026-09-19 (Richard via Alpha)
