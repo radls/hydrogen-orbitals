@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Cheap checks that replace repeated prose in docs/AI_API.md. Stdlib only."""
-
 import glob
 import re
 import sys
@@ -33,7 +31,6 @@ def check_routes():
             continue
         dispatched.extend(re.findall(r'path == "([^"]+)"', line))
     mentioned = re.findall(r"(?:/health|/v0/[A-Za-z0-9_/-]+)", doc)
-    # Longest-match extraction can still nest; keep unique full tokens only.
     mentioned = list(dict.fromkeys(mentioned))
     missing = [p for p in dispatched if p not in mentioned]
     extra = [p for p in mentioned if p not in dispatched]
@@ -200,7 +197,6 @@ def check_links():
     missing = []
     for f in files:
         rel = f.relative_to(ROOT).as_posix() if f.is_absolute() else str(f)
-        # files from glob are absolute; README was built as relative Path accidentally
         text_path = f if f.is_absolute() else ROOT / f
         text = text_path.read_text(encoding="utf-8")
         label = text_path.relative_to(ROOT).as_posix()

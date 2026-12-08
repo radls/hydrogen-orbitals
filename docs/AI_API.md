@@ -63,8 +63,9 @@ than GET, POST, and CORS `OPTIONS` → 405. POST is only `/v0/ui/set` and
 `basis` other than `sto-3g` → 400. `Z` is 1…8. For `method=zeff`, `1 ≤ n ≤ 8`,
 `0 ≤ l < n`, `−l ≤ m ≤ l` (UI drive clamps `n` to 1…3). Cloud `npoints` and
 isosurface `max_points` cap at 2000. Slice `width`/`height` cap at 128. `grid`
-is clamped to 16…96. `iso` is a fraction of the max, or a percent when it is
-≥ 1. H₂ `R` is `0…40` for overlap and `(0,40]` otherwise (a₀). `molecule` is
+is clamped to 16…96. `iso` is a fraction of the max (0–1), or a percent when
+1 < iso ≤ 100.
+H₂ `R` is `0…40` for overlap and `(0,40]` otherwise (a₀). `molecule` is
 `h2o`, `o2`, or `co2` (`co3` → 400). `plane` is `0`/`xy`, `1`/`xz`, `2`/`yz`.
 
 ## Z_eff
@@ -126,6 +127,8 @@ Heap buffers for a cloud use `_malloc` / `_free` (not orbital exports):
 
 ```js
 const xyzPtr = M._malloc(n * 3 * 4);
+const auxPtr = M._malloc(n * 4);
 const filled = M._hydro_cloud(2, 1, 0, 1, 1, 1, n, 1, xyzPtr, auxPtr);
+M._free(auxPtr);
 M._free(xyzPtr);
 ```
