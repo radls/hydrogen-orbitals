@@ -66,7 +66,8 @@ isosurface `max_points` cap at 2000. Slice `width`/`height` cap at 128. `grid`
 is clamped to 16…96. `iso` is a fraction of the max (0–1), or a percent when
 1 < iso ≤ 100.
 H₂ `R` is `0…40` for overlap and `(0,40]` otherwise (a₀). `molecule` is
-`h2o`, `o2`, or `co2` (`co3` → 400). `plane` is `0`/`xy`, `1`/`xz`, `2`/`yz`.
+`h2o`, `o2`, or `co2` (aliases `water`, `oxygen`, `carbon-dioxide`; `co3` → 400). `plane` is `0`/`xy`, `1`/`xz`, `2`/`yz`.
+Other params: `method`, `mo` (default HOMO), `element`, `real`, `square`, `seed`, `bonding` (1 σ_g, 0 σ_u*), `extent`, `mode`.
 
 ## Z_eff
 
@@ -126,6 +127,7 @@ lists are the C++ definitions in `src/hydrogen.cpp`.
 Heap buffers for a cloud use `_malloc` / `_free` (not orbital exports):
 
 ```js
+const n = 500;
 const xyzPtr = M._malloc(n * 3 * 4);
 const auxPtr = M._malloc(n * 4);
 const filled = M._hydro_cloud(2, 1, 0, 1, 1, 1, n, 1, xyzPtr, auxPtr);

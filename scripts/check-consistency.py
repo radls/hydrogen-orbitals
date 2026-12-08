@@ -21,15 +21,39 @@ def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
+def strip_cpp_comments(text):
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in '"\'':
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            out.append(" ")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def route_paths(api):
+    return re.findall(r'\bpath\s*==\s*"([^"]+)"', strip_cpp_comments(api))
+
+
 def check_routes():
     name = "routes"
     api = read("src/api.cpp")
     doc = read("docs/AI_API.md")
-    dispatched = []
-    for line in api.splitlines():
-        if "if (path ==" not in line:
-            continue
-        dispatched.extend(re.findall(r'path == "([^"]+)"', line))
+    dispatched = route_paths(api)
     mentioned = re.findall(r"(?:/health|/v0/[A-Za-z0-9_/-]+)", doc)
     mentioned = list(dict.fromkeys(mentioned))
     missing = [p for p in dispatched if p not in mentioned]
@@ -202,7 +226,7 @@ def check_links():
         label = text_path.relative_to(ROOT).as_posix()
         for p in candidate_paths(text):
             if "*" in p or "?" in p:
-                hits = glob.glob(p, root_dir=ROOT)
+                hits = glob.glob(str(ROOT / p))
                 if not hits:
                     missing.append(f"{label}: {p}")
             elif not (ROOT / p).exists():
