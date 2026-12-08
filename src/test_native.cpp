@@ -35,7 +35,6 @@ int main() {
   expect_near("E2 / E1", energy_hartree(2) / energy_hartree(1), 0.25, 1e-15);
   expect_near("E3 ∝ 1/n^2", energy_hartree(3), -0.5 / 9.0, 1e-15);
 
-  // Slater-type Z_eff table (hydrogenic approx — not exact multi-e)
   expect_near("Z_eff H 1s", zeff_for(1, 1, 0), 1.00, 1e-12);
   expect_near("Z_eff He 1s", zeff_for(2, 1, 0), 1.70, 1e-12);
   expect_near("Z_eff Li 2s", zeff_for(3, 2, 0), 1.30, 1e-12);
@@ -55,7 +54,6 @@ int main() {
                 std::pow(zeff, 1.5) / std::sqrt(pi), 1e-12);
   }
 
-  // 2pz positive on +z, node in xy plane
   const double pz_plus = psi_at(2, 1, 0, 1, 0, 0, 2).re;
   const double pz_minus = psi_at(2, 1, 0, 1, 0, 0, -2).re;
   const double pz_xy = psi_at(2, 1, 0, 1, 1, 0, 0).re;
@@ -76,12 +74,10 @@ int main() {
     std::printf("ok   2px / 2py cartesian signs\n");
   }
 
-  // Complex 2p m=±1: |ψ|² axisymmetric about z (same at +x and +y)
   const double c_x = psi2_at(2, 1, 1, 0, 1.5, 0, 0);
   const double c_y = psi2_at(2, 1, 1, 0, 0, 1.5, 0);
   expect_near("complex 2p |Y|^2 axial", c_x, c_y, 1e-12);
 
-  // Real 2px is NOT equal at +x vs +y
   const double r_x = psi2_at(2, 1, 1, 1, 1.5, 0, 0);
   const double r_y = psi2_at(2, 1, 1, 1, 0, 1.5, 0);
   if (!(r_x > 10.0 * r_y)) {
@@ -91,7 +87,6 @@ int main() {
     std::printf("ok   2px real vs axial\n");
   }
 
-  // Crude Monte Carlo normalisation of |ψ_100|² in a large cube
   const double R = 12.0;
   const int N = 80;
   const double h = 2.0 * R / N;
@@ -125,10 +120,8 @@ int main() {
   acc2p *= h2 * h2 * h2;
   expect_near("2pz ∫|ψ|² dV ~ 1", acc2p, 1.0, 0.05);
 
-  // ---- H₂ LCAO-MO (σ_g / σ_u*) ----
   expect_near("S(0)=1", h2_overlap_1s(0.0), 1.0, 1e-12);
   expect_near("S(∞)~0", h2_overlap_1s(20.0), 0.0, 1e-6);
-  // S(2) = e^{-2}(1+2+4/3) ≈ 0.586453
   expect_near("S(2 a0)", h2_overlap_1s(2.0),
               std::exp(-2.0) * (1.0 + 2.0 + 4.0 / 3.0), 1e-12);
   if (!(h2_overlap_1s(1.4) > h2_overlap_1s(3.0) &&
@@ -166,7 +159,6 @@ int main() {
     std::printf("ok   σ_u* nodal plane\n");
   }
 
-  // Crude ∫|ψ_σg|² dV ~ 1 at equilibrium
   {
     const double box = 10.0;
     const int N = 64;
@@ -189,8 +181,6 @@ int main() {
     expect_near("σ_u* ∫|ψ|² dV ~ 1", accu, 1.0, 0.05);
   }
 
-  // ---- Hartree–Fock / STO-3G (CR-017) ----
-  // H: exact hydrogenic under method=hf (one-electron). STO-3G HF ~ −0.4666.
   {
     const hf::AtomHF& h = hf::atom(1);
     expect_near("H HF E (exact 1e)", h.E, -0.5, 1e-12);
@@ -199,7 +189,7 @@ int main() {
   }
   {
     const hf::AtomHF& he = hf::atom(2);
-    // Textbook He RHF/STO-3G ≈ −2.8078 Ha (this engine −2.807784).
+    // Textbook He RHF/STO-3G ≈ −2.8078 Ha.
     expect_near("He HF/STO-3G E_HF", he.E, -2.807784, 0.05);
     if (!he.converged) {
       std::fprintf(stderr, "FAIL He SCF did not converge\n");
@@ -305,7 +295,6 @@ int main() {
     }
   }
 
-  // ---- Molecules HF/STO-3G (CR-018) ----
   {
     if (hf::kNMolecules != 3 || hf::mol_index("h2o") != hf::kMolH2O ||
         hf::mol_index("O2") != hf::kMolO2 || hf::mol_index("CO2") != hf::kMolCO2 ||
@@ -341,7 +330,7 @@ int main() {
       std::printf("ok   H2O HOMO=%d ε=%.4f < LUMO ε=%.4f\n", homo,
                   w.eps[static_cast<size_t>(homo)], w.eps[static_cast<size_t>(lumo)]);
     }
-    // HOMO is the oxygen b1 lone pair (2p_y) at this C2v orientation.
+    // HOMO is the O b1 lone pair (2p_y) in this C2v frame.
     const double py = hf::psi_mol(w, homo, 0.0, 1.0, 0.0);
     const double pym = hf::psi_mol(w, homo, 0.0, -1.0, 0.0);
     if (!(py * pym < 0.0) || !(std::fabs(py + pym) < 1e-8 * (1.0 + std::fabs(py)))) {
@@ -381,7 +370,7 @@ int main() {
     expect_near("CO2 n_elec", static_cast<double>(c.n_elec), 22.0, 1e-12);
     expect_near("CO2 charge", static_cast<double>(c.charge), 0.0, 1e-12);
     expect_near("CO2 HF/STO-3G E_HF", c.E, -185.065, 0.4);
-    // Linear: C at origin, O on ±z; a π MO is odd in x or y.
+    // Linear CO₂: C at origin, O on ±z; a π MO is odd in x or y.
     bool node = false;
     for (int mo = 0; mo < c.nmo && !node; ++mo) {
       if (c.occ[static_cast<size_t>(mo)] < 0.5) continue;

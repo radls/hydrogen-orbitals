@@ -16,13 +16,12 @@ constexpr double kDConv = 1e-7;
 constexpr int kMaxScf = 80;
 constexpr int kDiisN = 6;
 
-// STO-3G Slater exponents (Hehre, Stewart, Pople). 2sp unused for H/He.
+// STO-3G Slater exponents (Hehre, Stewart, Pople).
 constexpr double kZeta1s[8] = {1.24, 1.69, 2.69, 3.68, 4.68, 5.67, 6.67, 7.66};
 constexpr double kZeta2sp[8] = {0.00, 0.00, 0.80, 1.15, 1.45, 1.72, 1.95, 2.25};
 
-// Unit (ζ=1) primitive exponents and contraction coefficients for normalized
-// primitives (Hehre, Stewart, Pople). Scale α by ζ². Contracted functions are
-// re-normalized after assembly. Tight-first, matching Gaussian/EMSL.
+// Unit (ζ=1) exponents and contraction coefs (Hehre, Stewart, Pople).
+// Scale α by ζ²; tight-first, matching Gaussian/EMSL.
 constexpr double kUnit1sA[3] = {2.227660584, 0.4057714167, 0.1098181656};
 constexpr double kUnit1sD[3] = {0.1543289673, 0.5353281423, 0.4446345422};
 constexpr double kUnit2spA[3] = {0.9942032734, 0.2310316084, 0.0751385864};
@@ -36,7 +35,6 @@ inline void occ_counts(int Z, int* n_elec, int* n_a, int* n_b, bool* uhf) {
     *n_b = Z / 2;
     *uhf = false;
   } else {
-    // High-spin UHF: n_α ≥ n_β, n_α + n_β = Z.
     *n_b = (Z <= 2) ? 0 : (Z == 3 ? 1 : (Z == 5 ? 2 : (Z == 6 ? 2 : (Z == 7 ? 2 : 3))));
     if (Z == 1) {
       *n_a = 1;
@@ -79,7 +77,6 @@ double boys(int n, double T) {
     return 0.5 * std::sqrt(kPi / T) * std::erf(sT);
   }
   if (T > 40.0) {
-    // Asymptotic: F_n(T) ~ (2n-1)!! / (2^{n+1}) * sqrt(π / T^{2n+1})
     double acc = 0.5 * std::sqrt(kPi / T);
     for (int k = 1; k <= n; ++k) acc *= (2.0 * k - 1.0) / (2.0 * T);
     return acc;
@@ -92,8 +89,7 @@ double boys(int n, double T) {
   return F;
 }
 
-// Hermite expansion coefficients E_t^{ij} (Helgaker). Qx is unused; A,B are
-// 1D centres.
+// Hermite coefficients E_t^{ij} (Helgaker). A and B are 1D centres.
 double Ecoef(int i, int j, int t, double A, double B, double a, double b) {
   if (t < 0 || i < 0 || j < 0 || t > i + j) return 0.0;
   const double p = a + b;
@@ -120,7 +116,7 @@ double overlap_prim(const Prim& A, const Prim& B) {
   return A.coef * B.coef * Sx * Sy * Sz * std::pow(kPi / p, 1.5);
 }
 
-// Unnormalized (coef=1) overlap of Cartesian Gaussians — used for kinetic.
+// Unnormalized (coef=1) Cartesian overlap — kinetic must not include contraction coefs.
 double overlap_cart(double a, double Ax, double Ay, double Az, int alx, int aly, int alz,
                     double b, double Bx, double By, double Bz, int blx, int bly, int blz) {
   const double p = a + b;
@@ -393,7 +389,6 @@ void jacobi_eigen(int n, const double* Ain, double* eval, double* V) {
     }
   }
   for (int i = 0; i < n; ++i) eval[i] = A[i * n + i];
-  // Sort by eigenvalue (ascending), permute columns of V.
   std::vector<int> idx(n);
   for (int i = 0; i < n; ++i) idx[i] = i;
   std::sort(idx.begin(), idx.end(), [&](int i, int j) { return eval[i] < eval[j]; });
@@ -413,7 +408,6 @@ void geig(int n, const double* F, const double* S, double* eval, double* C) {
     const double is = 1.0 / std::sqrt(std::max(s_e[i], 1e-14));
     for (int k = 0; k < n; ++k) X[k * n + i] = U[k * n + i] * is;
   }
-  // Fp = X^T F X
   std::vector<double> FX(n * n, 0.0);
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < n; ++j)
@@ -507,8 +501,6 @@ void build_eri(const std::vector<BasisFn>& bfs, std::vector<double>& eri) {
   auto put = [&](int i, int j, int k, int l, double v) {
     eri[(((static_cast<size_t>(i) * n + j) * n + k) * n + l)] = v;
   };
-  // 8-fold permutation symmetry: (ij|kl) = (ji|kl) = (ij|lk) = (ji|lk) =
-  // (kl|ij) = (lk|ij) = (kl|ji) = (lk|ji). Unique with i≥j, k≥l, ij≥kl.
   for (int i = 0; i < n; ++i) {
     for (int j = 0; j <= i; ++j) {
       for (int k = 0; k < n; ++k) {
@@ -657,7 +649,6 @@ struct Diis {
     }
     B[m * M + m] = 0.0;
     rhs[m] = -1.0;
-    // Gaussian elimination
     std::vector<double> A = B;
     std::vector<double> x = rhs;
     for (int col = 0; col < M; ++col) {
@@ -687,7 +678,6 @@ struct Diis {
 };
 
 void comm_error(int n, const double* F, const double* P, const double* S, double* err) {
-  // e = FPS − SPF
   std::vector<double> PS(n * n, 0.0), SP(n * n, 0.0), FPS(n * n, 0.0), SPF(n * n, 0.0);
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < n; ++j)
@@ -765,8 +755,7 @@ void scf_rhf_run(AtomHF& out, const std::vector<double>& S, const std::vector<do
 void scf_uhf_run(AtomHF& out, const std::vector<double>& S, std::vector<double> H,
                  const std::vector<double>& eri, int na, int nb) {
   const int n = out.nbf;
-  // Tiny axial field on 2p_z (AO 4) so p-shell occupation is well-defined.
-  // Only for atoms that occupy 2p (Z≥5). Li must keep 2s below 2p.
+  // Axial nudge −0.02 Ha on 2p_z (AO 4), Z≥5 only, so p occupation is definite (Li keeps 2s below 2p).
   if (n >= 5 && out.Z >= 5) H[4 * n + 4] -= 0.02;
   std::vector<double> Fa(n * n), Fb(n * n), Pa(n * n, 0.0), Pb(n * n, 0.0);
   std::vector<double> Paold(n * n), Pbold(n * n);
@@ -811,9 +800,7 @@ void scf_uhf_run(AtomHF& out, const std::vector<double>& S, std::vector<double> 
     Eold = E;
     out.iters = it + 1;
   }
-  // Rebuild H without the occupation nudge for the final energy? Keep the same
-  // H used in SCF (tiny field is a numerical convenience, ~0.02 Ha on one AO
-  // diagonal — it slightly breaks spherical symmetry, which UHF does anyway).
+  // Final energy keeps that nudged H (~0.02 Ha on one AO diagonal).
   fock_uhf(n, H, eri, Pa.data(), Pb.data(), Fa.data(), Fb.data());
   geig(n, Fa.data(), S.data(), ea.data(), Ca.data());
   geig(n, Fb.data(), S.data(), eb.data(), Cb.data());
@@ -849,7 +836,6 @@ AtomHF solve_atom(int Z) {
     scf_uhf_run(a, S, H, eri, a.n_alpha, a.n_beta);
   }
   if (Z == 1) {
-    // One-electron: prefer exact hydrogenic 1s for energy / ψ match.
     a.exact_H = true;
     a.E = -0.5;
     a.eps.assign(1, -0.5);
@@ -888,7 +874,6 @@ H2HF solve_h2(double R) {
   const int nocc = 1;
   std::vector<double> F(n * n), P(n * n, 0.0), Pold(n * n, 0.0), C(n * n), eps(n), err(n * n);
   geig(n, H.data(), S.data(), eps.data(), C.data());
-  // Force bonding = even combination as MO 0 if the guess comes out flipped.
   make_P_rhf(n, nocc, C.data(), P.data());
   Diis diis;
   diis.reset(n * n);
@@ -920,7 +905,7 @@ H2HF solve_h2(double R) {
   m.E = energy_rhf(n, H, P.data(), F.data(), Vnn);
   // Phase: bonding MO even (C0 and C1 same sign); antibonding odd.
   if (C[0 * n + 0] * C[1 * n + 0] < 0.0) {
-    // occupied came out odd — swap MOs (shouldn't happen at R>0 with RHF)
+    // Relative sign left unchanged; an odd occupied MO should not occur for R>0 RHF.
   }
   if (C[0 * n + 0] < 0.0) {
     C[0 * n + 0] = -C[0 * n + 0];
@@ -939,9 +924,7 @@ H2HF solve_h2(double R) {
   return m;
 }
 
-// ---- CR-018 fixed-geometry molecules ----------------------------------------
-// Lengths in Å converted with a0 = 0.52917721067 Å (CODATA). Geometries are
-// experimental / textbook — not HF-optimized. Sources in geom_cite.
+// Å→a₀ uses CODATA a0 = 0.52917721067 Å. Geometries are experimental, not HF-optimized.
 
 constexpr double kA0Angstrom = 0.52917721067;
 constexpr int kMaxScfMol = 120;
@@ -1027,8 +1010,7 @@ void scf_rhf_mol(MolHF& out, const std::vector<double>& S, const std::vector<dou
     const double mix = (n >= 18) ? 0.25 : 0.35;
     if (it < 16) mix_P(n, P.data(), Pold.data(), mix);
     const double dP = density_rms(n, P.data(), Pold.data());
-    // Larger systems can sit at a tight energy with a noisier density;
-    // 1e-7 Ha or three stable energy steps is enough.
+    // 1e-7 Ha, or three stable energy steps, is enough when the density is noisier.
     if (it > 3 && std::fabs(E - Eold) < 1e-7) ++e_stable;
     else e_stable = 0;
     if (it > 3 && ((std::fabs(E - Eold) < 1e-7 && dP < 1e-5) || e_stable >= 3)) {
@@ -1058,8 +1040,7 @@ void scf_uhf_mol(MolHF& out, const std::vector<double>& S, std::vector<double> H
   const int na = out.n_alpha;
   const int nb = out.n_beta;
   const double Vnn = out.Vnn;
-  // Tiny axial field on the first heavy-atom 2p_z so π degeneracy of O₂ is
-  // weakly split and high-spin occupation is stable. ~0.01 Ha on one AO.
+  // Axial nudge −0.01 Ha on the first heavy-atom 2p_z splits O₂ π degeneracy.
   if (n >= 5) {
     for (int mu = 0; mu < n; ++mu) {
       if (mu < static_cast<int>(out.ao_kind.size()) && out.ao_kind[static_cast<size_t>(mu)] == kMoKind2pz &&
@@ -1133,9 +1114,7 @@ MolHF make_mol_shell(int idx) {
   MolHF m;
   m.index = idx;
   if (idx == kMolH2O) {
-    // H₂O experimental eq. geometry: Benedict, Gailar, Plyler, J. Chem. Phys.
-    // 24, 1139 (1956); r_e(OH)=0.9572 Å, θ_e=104.52°. NIST CCCBDB experimental
-    // equilibrium. C2v in the xz plane; O at origin; C₂ along +z.
+    // Benedict, Gailar, Plyler, J. Chem. Phys. 24, 1139 (1956); CCCBDB. C2v in xz; O at origin; C₂ along +z.
     m.id = "h2o";
     m.formula = "H2O";
     m.formula_unicode = "H₂O";
@@ -1154,8 +1133,7 @@ MolHF make_mol_shell(int idx) {
         {1, -r * std::sin(half), 0.0, r * std::cos(half)},
     };
   } else if (idx == kMolO2) {
-    // O₂ ³Σ_g⁻ experimental r_e. Huber & Herzberg, Constants of Diatomic
-    // Molecules (1979); r_e=1.20752 Å (≈1.208 Å). NIST CCCBDB. Nuclei on z.
+    // Huber & Herzberg, Constants of Diatomic Molecules (1979); CCCBDB. Nuclei on z.
     m.id = "o2";
     m.formula = "O2";
     m.formula_unicode = "O₂";
@@ -1169,8 +1147,7 @@ MolHF make_mol_shell(int idx) {
     const double half = 0.5 * A_to_a0(1.20752);
     m.nuclei = {{8, 0.0, 0.0, -half}, {8, 0.0, 0.0, half}};
   } else if (idx == kMolCO2) {
-    // CO₂ linear D∞h experimental r_e(C–O)=1.1621 Å (NIST CCCBDB / Graner,
-    // Wlodarczak; spec ≈1.162 Å). C at origin, O on ±z.
+    // NIST CCCBDB / Graner & Wlodarczak. C at origin, O on ±z.
     m.id = "co2";
     m.formula = "CO2";
     m.formula_unicode = "CO₂";
@@ -1187,7 +1164,6 @@ MolHF make_mol_shell(int idx) {
   m.natom = static_cast<int>(m.nuclei.size());
   m.Z_sum = 0;
   for (const Nucleus& a : m.nuclei) m.Z_sum += a.Z;
-  // n_elec = Σ Z_atom − charge (neutral CR-018 molecules: charge = 0).
   m.n_elec = m.Z_sum - m.charge;
   const int twoS = m.multiplicity - 1;
   m.n_alpha = (m.n_elec + twoS) / 2;
@@ -1273,7 +1249,6 @@ int mol_index(const char* id) {
   if (!id || !*id) return -1;
   std::string s(id);
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  // strip spaces
   s.erase(std::remove_if(s.begin(), s.end(),
                          [](unsigned char c) { return std::isspace(c); }),
           s.end());

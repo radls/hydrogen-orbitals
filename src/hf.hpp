@@ -1,21 +1,4 @@
 #pragma once
-// Hartree–Fock / SCF for Z = 1…8 (H–O), H₂, and fixed-geometry molecules
-// (CR-017 atoms/H₂; CR-018 H₂O, O₂, CO₂ — Richard dropped CO₃). STO-3G only.
-//
-// Policy:
-//   Closed shells (He, Be): RHF (Roothaan–Hall).
-//   Open shells (Li, B, C, N, O): UHF; visualize α MOs by default; report E_HF
-//   and ⟨S²⟩.
-//   H (Z=1): one-electron — exact hydrogenic 1s (E = −1/2) when method=hf.
-//   STO-3G HF for H is also computed for comparison (~ −0.4666 Ha).
-//   H₂: RHF under Born–Oppenheimer; bonding/antibonding = occupied/virtual HF
-//   MOs. Not full CI.
-//   Molecules (CR-018): H₂O RHF singlet; O₂ UHF triplet (³Σ_g⁻); CO₂ RHF
-//   singlet. No CO₃ / carbonate.
-//
-// Honesty (atoms): "Hartree–Fock / STO-3G — not exact multi-e; no correlation."
-// Honesty (molecules): "Hartree–Fock / STO-3G — not exact; no correlation; not full CI."
-// 3-21G / correlation methods / geometry opt are out of scope (future).
 
 #include "wavefunction.hpp"
 
@@ -153,7 +136,6 @@ struct MolHF {
   const char* honesty = kHonestyMol;
 };
 
-// Cached SCF. Re-solves if Z / R / molecule index changed.
 const AtomHF& atom(int Z);
 const H2HF& h2(double R);
 const MolHF& molecule(int idx);

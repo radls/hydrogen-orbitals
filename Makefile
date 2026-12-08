@@ -1,6 +1,3 @@
-# Hydrogen orbitals v0.5.1 (API reports 0.6.1-api)
-# WASM: source /home/box/.local/emsdk/emsdk_env.sh
-# Native API: user-space g++ (~/.local/bin/g++) — no emscripten.
 EMCC ?= em++
 ifneq ($(wildcard $(HOME)/.local/bin/g++),)
   CXX ?= $(HOME)/.local/bin/g++
@@ -33,7 +30,6 @@ test: src/test_native.cpp src/wavefunction.hpp src/hf.hpp src/hf.cpp
 	$(CXX) -O2 -std=c++17 -o /tmp/hydro_test src/test_native.cpp src/hf.cpp
 	/tmp/hydro_test
 
-# Native local JSON API (POSIX sockets; Mac + Linux). Does not need emscripten.
 api: ho-api
 
 ho-api: src/api.cpp src/hydrogen.cpp src/hf.cpp src/wavefunction.hpp src/hf.hpp

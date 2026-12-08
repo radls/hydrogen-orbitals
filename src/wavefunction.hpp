@@ -1,13 +1,4 @@
 #pragma once
-// Closed-form hydrogenic wavefunctions in atomic units (a0 = 1).
-// ψ_nlm = R_nl(r) Y_lm(θ, φ) with nuclear charge replaced by Z_eff
-// (Slater-type screening / hydrogenic Z_eff approximation).
-// CR-017: this is the legacy method=zeff path. Default visualization is
-// Hartree–Fock / STO-3G (src/hf.hpp) — not exact multi-e; no correlation.
-// For Z = 1 this is the exact H-atom solution. For Z = 2…8 (He–O) it is
-// NOT an exact multi-electron eigenfunction.
-// R_nl uses associated Laguerre L_{n-l-1}^{2l+1}; angular part is spherical harmonics.
-// Real orbitals use the standard chemistry combinations (px, py, pz, …).
 
 #include <algorithm>
 #include <cctype>
@@ -32,7 +23,6 @@ inline double factorial(int n) {
   return f;
 }
 
-// Associated Laguerre L_k^α(x) via recurrence.
 inline double laguerre(int k, int alpha, double x) {
   if (k <= 0) return 1.0;
   if (k == 1) return 1.0 + static_cast<double>(alpha) - x;
@@ -111,23 +101,8 @@ inline const Element* element_by_symbol_or_name(const char* s) {
   return nullptr;
 }
 
-// ---------------------------------------------------------------------------
-// Slater-type screening / hydrogenic Z_eff approximation (CR-004).
-// NOT an exact multi-electron atom. Fixed table, no per-frame invention.
-//
-// Z_eff = max(Z − σ, 1.0) for one electron in the shown (n,ℓ); other electrons
-// stay in the ground configuration of element Z:
-//   H 1s¹, He 1s², Li 1s²2s¹, Be 1s²2s², B 1s²2s²2p¹, C …2p², N …2p³, O …2p⁴.
-// Slater groups: (1s); (2s,2p); (3s,3p); (3d).
-// ns/np: 0.30 per other 1s; 0.35 per other same-group; 0.85 per n−1; 1.00 inner.
-// nd:    0.35 per other same-group; 1.00 per all inner.
-// Floor 1.0 = fully screened Rydberg limit of a neutral atom (empty n=3 of
-// H–O would otherwise give Z_eff ≤ 0). Hydrogen is exact (all entries 1.00).
-// Occupied-subshell values match the usual textbook Slater table
-// (He 1s 1.70, Li 2s 1.30, C 2s/2p 3.25, O 2s/2p 4.55, …).
-//
-// Columns: 1s, 2s, 2p, 3s, 3p, 3d.  Rows: Z = 1…8 (H…O).
-// ---------------------------------------------------------------------------
+// Slater Z_eff = max(Z−σ, 1). ns/np: 0.30 other 1s, 0.35 same group, 0.85 (n−1), 1.00 inner; nd: 0.35 same, 1.00 inner.
+// Columns 1s, 2s, 2p, 3s, 3p, 3d; rows Z=1…8. Floor 1.0 (empty n=3 of H–O would be ≤0).
 constexpr double kZeffTable[kZMax][6] = {
     {1.00, 1.00, 1.00, 1.00, 1.00, 1.00},  // H
     {1.70, 1.00, 1.00, 1.00, 1.00, 1.00},  // He
@@ -149,13 +124,11 @@ inline int zeff_col(int n, int l) {
   return -1;
 }
 
-// Z_eff for the orbital being shown (n,ℓ) of element Z. 0 if out of range.
 inline double zeff_for(int Z, int n, int l) {
   if (!valid_Z(Z) || n < 1 || l < 0 || l >= n) return 0.0;
   const int col = zeff_col(n, l);
   if (col >= 0) return kZeffTable[Z - 1][col];
-  // n = 4…8 is allowed by valid_nlm but outside the CR-004 table:
-  // fully screened Rydberg floor (same as empty n=3).
+  // n>3 is outside the table: same fully screened floor as empty n=3.
   if (n <= 8) return 1.0;
   return 0.0;
 }
@@ -165,19 +138,16 @@ inline double sanitize_zeff(double zeff) {
   return zeff;
 }
 
-// Mean radius ⟨r⟩_{nl} = [3n² − l(l+1)] / (2 Z_eff)  a₀
 inline double expect_r(int n, int l, double zeff = 1.0) {
   zeff = sanitize_zeff(zeff);
   return (3.0 * n * n - l * (l + 1.0)) / (2.0 * zeff);
 }
 
-// View box: Z=1 formula scaled as 1/Z_eff.
 inline double rmax_for(int n, int l, double zeff = 1.0) {
   zeff = sanitize_zeff(zeff);
   return (3.2 * expect_r(n, l, 1.0) + 2.0) / zeff;
 }
 
-// E = −Z_eff² / (2 n²) Hartree  (hydrogenic)
 inline double energy_hartree(int n, double zeff = 1.0) {
   if (n < 1) return 0.0;
   zeff = sanitize_zeff(zeff);
@@ -188,7 +158,6 @@ inline double energy_eV(int n, double zeff = 1.0) {
   return energy_hartree(n, zeff) * kHartreeEV;
 }
 
-// Hydrogenic R_nl(r; Z_eff): ρ = 2 Z_eff r / n, times Z_eff^{3/2} in N.
 inline double radial_R(int n, int l, double r, double zeff = 1.0) {
   if (!valid_nlm(n, l, 0) || r < 0.0) return 0.0;
   zeff = sanitize_zeff(zeff);
@@ -290,16 +259,6 @@ inline double abs_psi_at(int n, int l, int m, int real_mode, double x, double y,
   return std::sqrt(psi2_at(n, l, m, real_mode, x, y, z, zeff));
 }
 
-// ---------------------------------------------------------------------------
-// H₂ LCAO-MO illustration (not full CI / not the exact two-electron H₂
-// wavefunction). One-electron MOs from 1s atomic orbitals on nuclei A, B.
-//
-// Nuclei on z: A at (0,0,−R/2), B at (0,0,+R/2).
-//   σ_g  bonding     = (ψ_A + ψ_B) / √(2(1+S))
-//   σ_u* antibonding = (ψ_A − ψ_B) / √(2(1−S))
-// Overlap S = ⟨1s_A|1s_B⟩ = e^{−R}(1 + R + R²/3)  (analytic, Z = 1).
-// Experimental H₂ bond length ≈ 1.40 a₀ (0.74 Å).
-// ---------------------------------------------------------------------------
 
 constexpr double kH2Req = 1.40;   // a₀, near experimental equilibrium
 constexpr double kH2Rfar = 7.50;  // a₀, well-separated 1s clouds
@@ -308,7 +267,6 @@ inline double ao_1s(double x, double y, double z) {
   return psi_at(1, 0, 0, 1, x, y, z).re;
 }
 
-// Analytic 1s–1s overlap on Z = 1 hydrogen.
 inline double h2_overlap_1s(double R) {
   R = std::fabs(R);
   if (R < 1e-12) return 1.0;
@@ -319,7 +277,6 @@ inline double h2_rmax_for(double R) {
   return 0.5 * std::fabs(R) + rmax_for(1, 0);
 }
 
-// bonding != 0 → σ_g; bonding == 0 → σ_u*.
 inline Psi h2_mo_at(double R, int bonding, double x, double y, double z) {
   const double half = 0.5 * R;
   const double a = ao_1s(x, y, z + half);  // A at z = −R/2

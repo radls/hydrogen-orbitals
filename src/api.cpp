@@ -1,8 +1,3 @@
-// Local JSON HTTP API for the orbital C++ core
-// (CR-003 / CR-009 / CR-010 / CR-011 / CR-004 / CR-017 / CR-018).
-// Binds 127.0.0.1 only. No auth. Single-threaded (sampling uses process-global state).
-// Default method=hf (Hartree–Fock / STO-3G). method=zeff is the legacy hydrogenic
-// Z_eff path. Honesty: "Hartree–Fock / STO-3G — not exact; no correlation; not full CI."
 
 #include "wavefunction.hpp"
 #include "hf.hpp"
@@ -84,7 +79,6 @@ struct NamedOrbital {
   const char* name;
 };
 
-// Matches app.js ORBITALS (UI grid). Names are UTF-8 as in the UI.
 constexpr NamedOrbital kOrbitals[] = {
     {1, 0, 0, "1s", "1s"},
     {2, 0, 0, "2s", "2s"},
@@ -1943,7 +1937,6 @@ static bool read_request(int fd, std::string& buf) {
 }
 
 static std::string normalize_path(std::string p) {
-  // Strip scheme://host if a client sent an absolute URI.
   const auto scheme = p.find("://");
   if (scheme != std::string::npos) {
     const auto slash = p.find('/', scheme + 3);

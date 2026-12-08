@@ -19,7 +19,6 @@ struct Rng {
   std::uint64_t s;
   explicit Rng(std::uint32_t seed) {
     s = seed ? (seed | 1ull) : 0x9E3779B97F4A7C15ull;
-    // scramble
     s ^= s >> 30;
     s *= 0xbf58476d1ce4e5b9ull;
     s ^= s >> 27;
@@ -58,7 +57,7 @@ double zeff_of(int Z, int n, int l) {
   return z > 0.0 ? z : 1.0;
 }
 
-// Marching-edges iso grid. 96³ ≈ 0.88M cells; shared (not re-entrant).
+// Shared marching-edges grid (not re-entrant).
 constexpr int kShellGridMax = 96;
 float g_shell_rho[kShellGridMax * kShellGridMax * kShellGridMax];
 std::uint8_t g_shell_sign[kShellGridMax * kShellGridMax * kShellGridMax];
@@ -141,7 +140,6 @@ float signed_weight(const hydro::Psi& p, int square) {
   const double mag = std::sqrt(mag2);
   const double w = square ? mag2 : mag;
   if (p.im == 0.0 && p.re == 0.0) return 0.f;
-  // Real orbitals: sign of ψ. Complex: keep positive (phase stored separately).
   if (std::fabs(p.im) < 1e-18 * (1.0 + mag)) {
     return static_cast<float>(std::copysign(w, p.re));
   }
@@ -314,7 +312,6 @@ KEEP void hydro_slice(int n, int l, int m, int real_mode, int square, int Z,
   g_last_absmax = absmax;
 }
 
-// ---- H₂ LCAO-MO sampling (nuclei on z at ±R/2) ----
 
 KEEP double h2_overlap(double R) { return hydro::h2_overlap_1s(R); }
 KEEP double h2_rmax(double R) { return hydro::h2_rmax_for(R); }
@@ -472,10 +469,6 @@ KEEP void h2_slice(double R, int bonding, int square, int plane, int width,
   g_last_absmax = absmax;
 }
 
-// ---- Hartree–Fock / STO-3G (CR-017) ----------------------------------------
-// Atomic MOs for Z=1…8; H₂ RHF under Born–Oppenheimer. Sampling reuses the
-// shell/slice patterns of the hydrogenic path; clouds use Metropolis–Hastings
-// on |ψ_i|² (no closed-form radial CDF for a general MO).
 
 KEEP int hf_atom_nmo(int Z) { return hf::atom(Z).nmo; }
 KEEP int hf_atom_nbf(int Z) { return hf::atom(Z).nbf; }
