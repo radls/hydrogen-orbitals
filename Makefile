@@ -17,7 +17,7 @@ EMFLAGS = -O3 -std=c++17 -ffast-math \
 	-s EXPORTED_FUNCTIONS='$(EXPORTS)' \
 	-s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPF32","wasmMemory"]'
 
-.PHONY: all wasm test api clean serve
+.PHONY: all wasm test api clean serve check
 
 all: wasm
 
@@ -37,6 +37,9 @@ ho-api: src/api.cpp src/hydrogen.cpp src/hf.cpp src/wavefunction.hpp src/hf.hpp
 
 serve: wasm
 	python3 -m http.server 8080
+
+check: test
+	python3 scripts/check-consistency.py
 
 clean:
 	rm -f hydrogen.js hydrogen.wasm /tmp/hydro_test ho-api
